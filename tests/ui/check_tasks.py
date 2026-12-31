@@ -40,7 +40,7 @@ with TemporaryDirectory(dir=ROOT/'.test-preview') as temp:
                 browser=playwright.chromium.launch();context=browser.new_context(viewport=dict(width=1440,height=1000));context.add_cookies([dict(name='nightfeed_auth',value=client.get_cookie('nightfeed_auth').value,url=address)])
                 page=context.new_page();page.add_init_script("localStorage.setItem('nightfeed.push.device','ui-device-secret')");errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
                 page.goto(address+'/');page.get_by_role('button',name='Open Nightfeed assistant').click();page.get_by_label('Message',exact=True).fill('Notify me when Spider Man comes in');page.get_by_role('button',name='Send message').click()
-                expect(page.get_by_text('Which Spider-Man topic: a movie, comic, or news? This will help create your notification task.',exact=True)).to_be_visible()
+                expect(page.locator('.assistant-message').get_by_text('Which Spider-Man topic: a movie, comic, or news? This will help create your notification task.',exact=True)).to_be_visible()
                 page.get_by_label('Message',exact=True).fill('about the new movie');page.get_by_role('button',name='Send message').click()
                 expect(page.get_by_role('button',name='Any matching title')).to_be_visible()
                 expect(page.locator('.task-setup')).to_have_count(0)
