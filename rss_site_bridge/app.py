@@ -3,6 +3,7 @@ from __future__ import annotations
 from markupsafe import Markup
 
 from . import grouping
+from .live_view import LiveView
 from .shared_browser import shared_browser
 from .site_feed import FEED_TYPES, advertised_feeds, feed_list, feed_to_html, first_feed, matching, usual_feeds
 from .downloaders import register as register_downloaders, eligible_profiles, MAX_SUBMISSION_BYTES, encryption_key
@@ -26,6 +27,7 @@ from typing import Any, Callable, Iterable
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlparse
 from urllib.request import Request, build_opener
+import base64
 import hashlib
 import ipaddress
 import json
@@ -103,6 +105,8 @@ _logging_configured = False
 SAFE_BROWSER_VIEWPORT = {"width": 1280, "height": 800}
 SAFE_BROWSER_MOBILE_VIEWPORT = {"width": 390, "height": 844}
 SAFE_BROWSER_SESSION_TTL_SECONDS = 10 * 60
+# Each live view keeps one web server thread. The Dockerfile starts 12, so the rest of the app always has some left.
+SAFE_BROWSER_MAX_LIVE_VIEWS = 4
 SAFE_BROWSER_BLOCKED_HOST_PARTS = (
     "doubleclick.",
     "googlesyndication.",
@@ -280,6 +284,7 @@ class SafeBrowserSession:
         self.ready = Event()
         self.error = ""
         self.closed = False
+        self.live = LiveView()
         self.thread = Thread(target=self._run, daemon=True, name=f"safe-browser-{self.id[:8]}")
 
     def start(self) -> None:
@@ -505,6 +510,18 @@ class SafeBrowserSession:
                 page.wait_for_timeout(400)
                 self.ready.set()
 
+                def live_picture(event):
+                    self.live.show(base64.b64decode(event["data"]))
+                    try:
+                        navigation_events.send("Page.screencastFrameAck", {"sessionId": event["sessionId"]})
+                    except PlaywrightError:
+                        pass  # The page closed in the meantime.
+
+                navigation_events.on("Page.screencastFrame", live_picture)
+                viewer = None
+                last_input = 0.0
+                pointer = None
+
                 scroll_target_x = SAFE_BROWSER_VIEWPORT["width"] / 2
                 scroll_target_y = SAFE_BROWSER_VIEWPORT["height"] / 2
 
@@ -629,11 +646,27 @@ class SafeBrowserSession:
                         break
                     if time.monotonic() - cookies_checked > 5:
                         keep_cookies()
+                    if viewer is not self.live.viewer:
+                        previous, viewer = viewer, self.live.viewer
+                        try:
+                            if viewer is None:
+                                navigation_events.send("Page.stopScreencast")
+                            else:
+                                if previous is None:
+                                    navigation_events.send("Page.startScreencast", {"format": "jpeg", "quality": 75})
+                                # A page that is standing still sends nothing by itself.
+                                self.live.show(page.screenshot(type="jpeg", quality=75))
+                        except PlaywrightError as exc:
+                            log_event(logging.WARNING, "safe_browser_live_view_failed", error=str(exc).split("\n", 1)[0])
+                            self.live.stop()  # The page falls back to asking for screenshots.
                     try:
                         action, payload, command_response = self.commands.get_nowait()
                     except Empty:
-                        page.wait_for_timeout(20)
+                        # Answer quickly while someone is using the page, and rest otherwise.
+                        page.wait_for_timeout(5 if viewer and time.monotonic() - last_input < 2 else 20)
                         continue
+                    if action not in {"state", "screenshot"}:
+                        last_input = time.monotonic()
                     try:
                         if action == "stop":
                             command_response.put(True)
@@ -644,7 +677,8 @@ class SafeBrowserSession:
                             result = state()
                         elif action == "click":
                             last_user_interaction = time.monotonic()
-                            page.mouse.click(float(payload["x"]), float(payload["y"]))
+                            pointer = (float(payload["x"]), float(payload["y"]))
+                            page.mouse.click(*pointer)
                             result = state()
                             result["focused_input"] = focused_input()
                         elif action == "contextmenu":
@@ -657,13 +691,23 @@ class SafeBrowserSession:
                                 max(float(payload.get("y", scroll_target_y)), 0),
                                 viewport["height"] - 1,
                             )
-                            page.mouse.move(scroll_target_x, scroll_target_y)
+                            if pointer != (scroll_target_x, scroll_target_y):
+                                # Every move waits for the browser to draw, which would halve the speed of a long scroll.
+                                page.mouse.move(scroll_target_x, scroll_target_y)
+                                pointer = (scroll_target_x, scroll_target_y)
                             requested_delta = float(payload.get("delta", 0))
                             before_scroll = scroll_state()
                             page.mouse.wheel(0, requested_delta)
-                            result = state()
-                            result["scroll_requested_delta"] = requested_delta
-                            result["scroll_applied_delta"] = result["scroll_y"] - before_scroll["y"]
+                            # Only the position: the next scroll waits for this answer, and the page reads the rest on its own.
+                            scroll = scroll_state()
+                            result = {
+                                "scroll_y": scroll["y"],
+                                "scroll_max_y": scroll["max_y"],
+                                "scroll_target_x": scroll_target_x,
+                                "scroll_target_y": scroll_target_y,
+                                "scroll_requested_delta": requested_delta,
+                                "scroll_applied_delta": scroll["y"] - before_scroll["y"],
+                            }
                         elif action == "key":
                             last_user_interaction = time.monotonic()
                             key = str(payload.get("key", ""))[:40]
@@ -763,6 +807,7 @@ class SafeBrowserSession:
             self.ready.set()
         finally:
             self.closed = True
+            self.live.close()
             self.ready.set()
             with _safe_browser_sessions_lock:
                 _safe_browser_sessions.pop(self.id, None)
@@ -2059,6 +2104,20 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                       session_closed=safe_session.closed, error=str(exc).split("\n", 1)[0])
             return jsonify({"error": str(exc)}), status, {"Retry-After": "1"} if status == 503 else {}
 
+    @app.get("/safe-browser/<session_id>/stream", defaults={"profile_id": None, "item_id": None})
+    @app.get("/profiles/<int:profile_id>/items/<int:item_id>/safe/<session_id>/stream")
+    def safe_browser_stream_route(profile_id: int | None, item_id: int | None, session_id: str) -> Response:
+        safe_session = require_safe_session(profile_id, item_id, session_id)
+        if safe_session is None:
+            return Response("Safe browser session expired.", status=410, mimetype="text/plain; charset=utf-8")
+        with _safe_browser_sessions_lock:
+            watched = sum(other.live.viewer is not None for other in _safe_browser_sessions.values() if other is not safe_session)
+        if watched >= SAFE_BROWSER_MAX_LIVE_VIEWS:
+            return Response("Too many live views are open.", status=503, mimetype="text/plain; charset=utf-8")
+        response = Response(safe_session.live.watch(), mimetype="application/octet-stream")
+        response.headers["X-Accel-Buffering"] = "no"  # Nginx would otherwise collect pictures before passing them on.
+        return response
+
     @app.post("/safe-browser/<session_id>/command", defaults={"profile_id": None, "item_id": None})
     @app.post("/profiles/<int:profile_id>/items/<int:item_id>/safe/<session_id>/command")
     def safe_browser_command_route(profile_id: int | None, item_id: int | None, session_id: str) -> Response:
@@ -2069,6 +2128,12 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         if not isinstance(payload, dict):
             return jsonify({"error": "Browser command must be a JSON object."}), 400
         action = str(payload.pop("action", ""))
+        if action == "shown":
+            number = payload.get("number")
+            if not isinstance(number, int):
+                return jsonify({"error": "A picture number is required."}), 400
+            safe_session.live.shown(number)
+            return Response(status=204)
         if action not in {"click", "contextmenu", "scroll", "key", "text", "edit", "back", "forward", "reload", "navigate", "viewport"}:
             return jsonify({"error": "Unsupported browser action."}), 400
         try:
