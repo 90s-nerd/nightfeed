@@ -495,3 +495,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // Keep named submitters enabled so the browser includes their values.
   });
 })();
+
+// A required field inside a folded section would block saving without showing why.
+document.addEventListener('invalid', event => {
+  for (let fold = event.target.closest('details'); fold; fold = fold.parentElement.closest('details')) fold.open = true;
+}, true);

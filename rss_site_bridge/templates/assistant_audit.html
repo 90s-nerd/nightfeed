@@ -1,8 +1,8 @@
 {% extends 'base.html' %}
 {% block title %}AI audit history · Nightfeed{% endblock %}
+{% block page_header %}<header class="topbar list-header"><a class="list-action back-link" href="/settings/ai" aria-label="Back to assistant">← Assistant</a><h1>Assistant history</h1><p>What the assistant did, and what it cost.</p></header>{% endblock %}
 {% block content %}
 <div class="account-page ai-audit"><section class="surface section">
-  <div class="account-page-heading"><h1>AI audit history</h1><a href="/settings/ai" class="btn btn-secondary">AI settings</a></div>
   <p>Provider requests, messages, tool actions, approvals and transcription. Credentials and source HTML are redacted. Audio recordings are not retained. Deleting a conversation leaves its audit history available.</p>
   <p class="meta">Token usage is reported by the provider. Costs are estimates using your configured prices; unavailable usage and prices are never treated as zero. Scope checks are separate provider requests labelled Request scope.</p>
   {% if summary.requests %}<p>Shown events: {{ summary.requests }} provider requests · {{ summary.input_tokens }} input / {{ summary.output_tokens }} output tokens from {{ summary.measured }} requests with usage.{% if summary.priced %} Estimated ${{ '%.6f'|format(summary.estimated_usd) }} from {{ summary.priced }} priced requests.{% endif %}{% if summary.priced < summary.requests %} Costs unavailable for {{ summary.requests-summary.priced }} requests.{% endif %}</p>{% endif %}

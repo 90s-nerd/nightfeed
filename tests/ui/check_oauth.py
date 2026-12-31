@@ -43,7 +43,7 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
             page.goto(address + '/settings/ai')
             button_style = '(el) => { const s=getComputedStyle(el); return [s.minHeight,s.borderRadius,s.padding,s.fontSize,s.backgroundColor,s.color,s.borderColor]; }'
             primary_style = page.get_by_role('button', name='Save MCP settings').evaluate(button_style)
-            secondary_style = page.get_by_role('link', name='Back to settings').evaluate(button_style)
+            secondary_style = page.get_by_role('button', name='Save without activating').evaluate(button_style)
             page.screenshot(path=str(ROOT / '.test-preview/oauth-settings-desktop.png'), full_page=True)
             page.goto(address + '/oauth/authorize?' + urlencode(params))
             expect(page.get_by_role('heading', name='Connect ChatGPT fixture to Nightfeed?')).to_be_visible()
@@ -73,8 +73,7 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
             page.set_viewport_size(dict(width=1280, height=900))
             back = page.get_by_role('link', name='Back to security')
             heading = page.get_by_role('heading', name='Connected applications', exact=True)
-            assert back.bounding_box()['x'] > heading.bounding_box()['x'] + heading.bounding_box()['width'], 'Desktop heading action must sit beside the title'
-            assert back.evaluate(button_style) == secondary_style
+            assert back.bounding_box()['y'] + back.bounding_box()['height'] <= heading.bounding_box()['y'] + 1, 'The way back sits above the title'
             page.screenshot(path=str(ROOT / '.test-preview/oauth-connections-desktop.png'), full_page=True)
             page.emulate_media(color_scheme='dark')
             page.screenshot(path=str(ROOT / '.test-preview/oauth-connections-desktop-dark.png'), full_page=True)

@@ -1,25 +1,26 @@
 {% extends 'base.html' %}
 {% block title %}Security · Nightfeed{% endblock %}
-{% block content %}<div class="account-page security-page"><section class="surface section"><h1>Security and sign in</h1>
-<div class="button-row"><a class="btn btn-secondary" href="{{ url_for('auth.profile') }}">Profile</a><a class="btn btn-secondary" href="{{ url_for('auth.password_page') }}">Change password</a><a class="btn btn-secondary" href="{{ url_for('auth.api_keys') }}">API keys</a><a class="btn btn-secondary" href="{{ url_for('oauth.connections') }}">Connected applications</a><a class="btn btn-secondary" href="/settings">Back to settings</a></div>
+{% block page_header %}<header class="topbar list-header"><a class="list-action back-link" href="/settings" aria-label="Back to settings">← Settings</a><h1>Security and sign in</h1></header>{% endblock %}
+{% block content %}<div class="account-page security-page"><section class="surface section">
+<nav aria-label="Account pages"><a class="settings-row" href="{{ url_for('auth.password_page') }}"><span>Change password</span></a><a class="settings-row" href="{{ url_for('auth.api_keys') }}"><span>API keys</span></a><a class="settings-row" href="{{ url_for('oauth.connections') }}"><span>Connected applications</span></a></nav>
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}{% if saved %}<p role="status">Security settings saved. Other sessions have been signed out.</p>{% endif %}
 {% if request.args.get('password_changed') %}<p role="status">Password changed. Other sessions have been signed out.</p>{% endif %}
 {% if request.args.get('oidc_linked') %}<p role="status">Your SSO identity is linked. Other sessions have been signed out.</p>{% endif %}
 {% if force_form %}<p>Local sign in is forced by server configuration. Automatic SSO redirects are paused.</p>{% endif %}
 <form method="post" class="security-form" autocomplete="off" data-dirty-form>
 <input type="hidden" name="auth_csrf" value="{{ auth_csrf }}">
-<fieldset><legend>Sessions</legend>
+<details class="settings-fold"><summary><span>Sessions</span><small>{{ config.session_minutes }} minutes at most</small></summary><fieldset aria-label="Sessions">
 <label>Maximum session duration (minutes)<input type="number" name="session_minutes" min="5" max="43200" value="{{ config.session_minutes }}" required></label>
 <label>Sign out after inactivity (minutes)<input type="number" name="idle_minutes" min="1" max="1440" value="{{ config.idle_minutes }}" required></label>
-</fieldset>
-<fieldset><legend>Password lockout</legend>
+</fieldset></details>
+<details class="settings-fold"><summary><span>Password lockout</span><small>After {{ config.lockout_attempts }} failed tries</small></summary><fieldset aria-label="Password lockout">
 <label>Failed attempts before lockout<input type="number" name="lockout_attempts" min="3" max="100" value="{{ config.lockout_attempts }}" required></label>
 <label>Lockout duration / failure window (minutes)<input type="number" name="lockout_minutes" min="1" max="10080" value="{{ config.lockout_minutes }}" required></label>
 <label><input type="checkbox" name="auto_unlock" {% if config.auto_unlock %}checked{% endif %}>Unlock automatically after the lockout period</label>
 <label>Excluded IP addresses and networks<input name="lockout_exclusions" value="{{ config.lockout_exclusions }}" placeholder="192.168.1.0/24, 127.0.0.1/32" maxlength="2048"></label>
 <small>Exclusions bypass password lockout, including the account lock. Use only networks you control. No networks are excluded by default. With automatic unlock disabled, use an active owner session or the offline recovery command.</small>
-</fieldset>
-<fieldset><legend>Trusted reverse proxy</legend>
+</fieldset></details>
+<details class="settings-fold"><summary><span>Trusted reverse proxy</span><small>{{ config.proxy_rules|length or 'None' }}</small></summary><fieldset aria-label="Trusted reverse proxy">
 <div class="security-entries" data-security-entries>
 {% for proxy in config.proxy_rules or [{'network':'', 'hops':1}] %}
 <div class="security-entry-row proxy-entry" data-entry-row>
@@ -30,8 +31,8 @@
 </div>{% endfor %}
 </div>
 <small>Use 0 to ignore forwarded client IPs. Forwarded client IP headers are accepted only when the direct connection comes from a listed proxy. The hop count is only for client IPs. A single original-scheme header is accepted from a listed proxy independently of the hop count. Your proxy must overwrite incoming forwarded headers. Server environment overrides take precedence. Forwarded host headers are never trusted.</small>
-</fieldset>
-<fieldset><legend>OpenID Connect</legend>
+</fieldset></details>
+<details class="settings-fold"><summary><span>Single sign-on (OpenID Connect)</span><small>{{ 'On' if config.oidc_enabled else 'Off' }}</small></summary><fieldset aria-label="OpenID Connect">
 <label><input type="checkbox" name="oidc_enabled" {% if config.oidc_enabled %}checked{% endif %}>Enable SSO</label>
 <label>Issuer URL<input name="issuer" type="url" value="{{ config.issuer }}" placeholder="https://auth.example.com"></label>
 <label>Client ID<input type="text" id="oidc-client-id" name="client_id" value="{{ config.client_id }}" autocomplete="off" data-lpignore="true" data-1p-ignore autocapitalize="none" spellcheck="false" maxlength="255"></label>
@@ -58,7 +59,7 @@
 <label><input type="checkbox" name="disable_form" {% if config.disable_form and config.subject %}checked{% endif %} {% if not config.subject %}disabled{% endif %}>Disable local login form</label>
 {% if not config.subject %}<small>Link your owner SSO identity below before enabling automatic SSO or disabling local sign-in.</small>{% endif %}
 <small>Keep your local password for sign-in and recovery. To restore local sign in, set NIGHTFEED_FORCE_LOGIN_FORM=1 in Docker and restart Nightfeed.</small>
-</fieldset>
+</fieldset></details>
 <button class="btn btn-primary">Save security settings</button>
 </form>
 {% if config.oidc_enabled %}<h2>Link owner SSO identity</h2><p>Sign in to your own provider account to link it to this Nightfeed owner. This replaces the previous SSO identity and signs out other sessions.</p><form method="post" action="{{ url_for('auth.oidc_link') }}" class="security-form"><input type="hidden" name="auth_csrf" value="{{ auth_csrf }}"><button class="btn btn-secondary">Link owner SSO identity</button></form>{% endif %}</section>

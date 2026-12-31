@@ -162,7 +162,6 @@ body:not(.focused-browser) .assistant-launcher .assistant-companion-greeting { p
   .main { padding: calc(28px + env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) calc(var(--dock-height) + var(--dock-gap) + 32px) max(24px, env(safe-area-inset-left)); }
   .list-header, .main > .topbar:first-child { min-height: max(0px, calc(var(--corner-height) - 28px)); padding-right: var(--corner); box-sizing: border-box; }
   .main > .topbar:first-child { align-content: flex-start; }
-  .main > .account-page:first-child > .section:first-child > :is(.account-page-heading, .button-row, h1) { padding-right: max(0px, var(--corner) - 24px); }
   .search-settings-dialog { max-height: calc(100dvh - max(48px, var(--corner-height) + 12px)); }
   .list-header { margin-bottom: 16px; }
   .list-header h1 { font-size: 38px; line-height: 42px; }
@@ -232,7 +231,8 @@ body:not(.focused-browser) .assistant-launcher .assistant-companion-greeting { p
 .notification-card { padding-block: 14px; }
 .notification-card h3 { font-size: 17px; line-height: 23px; font-weight: 600; }
 .notification-card .notification-report-link { color: var(--nf-secondary); }
-.notification-unread .notification-report-link { color: var(--nf-text); }
+.notification-card .notification-report-link:hover { color: var(--nf-primary); }
+.notification-unread .notification-report-link:not(:hover) { color: var(--nf-text); }
 .notification-card .notification-message { margin: 3px 0 0; font-size: 15px; line-height: 21px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .notification-card .notification-meta { margin: 3px 0 0; font-size: 14px; line-height: 20px; color: var(--nf-secondary); }
 .notification-failed { color: var(--nf-danger); }
@@ -246,10 +246,10 @@ body:not(.focused-browser) .assistant-launcher .assistant-companion-greeting { p
 .report-entry-actions { grid-area: 1 / 2; display: flex; }
 .report-entry-actions > * { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0; padding: 0; color: var(--nf-secondary); }
 .report-entry-actions svg { width: 20px; height: 20px; }
-:is(.report-technical, .report-exception details, .detail-actions) > summary { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; list-style: none; }
-:is(.report-technical, .report-exception details, .detail-actions) > summary::-webkit-details-marker { display: none; }
-:is(.report-technical, .report-exception details, .detail-actions) > summary::after { content: ''; width: 6px; height: 6px; margin-top: -3px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
-:is(.report-technical, .report-exception details, .detail-actions)[open] > summary::after { margin-top: 3px; transform: rotate(225deg); }
+:is(.report-technical, .report-exception details, .detail-actions, .key-usage, .downloader-editor, .ai-options, .feed-settings-advanced) > summary { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; list-style: none; }
+:is(.report-technical, .report-exception details, .detail-actions, .key-usage, .downloader-editor, .ai-options, .feed-settings-advanced) > summary::-webkit-details-marker { display: none; }
+:is(.report-technical, .report-exception details, .detail-actions, .key-usage, .downloader-editor, .ai-options, .feed-settings-advanced) > summary::after { content: ''; width: 6px; height: 6px; margin-top: -3px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+:is(.report-technical, .report-exception details, .detail-actions, .key-usage, .downloader-editor, .ai-options, .feed-settings-advanced)[open] > summary::after { margin-top: 3px; transform: rotate(225deg); }
 
 /* All feeds and alerts. */
 .feed-card, .section .feed-card { padding: 14px 0; }
@@ -285,3 +285,19 @@ body:not(.focused-browser) .assistant-launcher .assistant-companion-greeting { p
 .browser-header .page-title { flex: 1 1 200px; width: auto; }
 .safe-browser-device-option { height: 38px; }
 @media(max-width:359px) { .safe-browser-device-option { width: 38px; } }
+
+/* Pages inside Settings: one column, sections apart by space, rare options folded. */
+.back-link { min-height: 32px; margin-bottom: 2px; }
+.account-page, .account-page:is(.compact-page, .keys-page), .downloader-settings-stack { max-width: 680px; gap: 0; }
+.account-page.compact-page { max-width: 640px; }
+.account-page > .section { gap: 16px; }
+.account-page .security-form fieldset { padding: 0; border: 0; border-radius: 0; }
+.account-page .security-form legend { padding: 0; margin-bottom: 10px; font-size: 17px; line-height: 23px; }
+.account-page .settings-fold { margin-top: -16px; border-bottom: 1px solid var(--nf-border); }
+.account-page .settings-fold > summary > small { margin-left: auto; padding: 0 12px; color: var(--nf-secondary); font-size: 14px; opacity: 1; text-align: right; }
+.account-page .settings-fold > fieldset { padding: 8px 0 24px; }
+.account-page .settings-row + .settings-row { margin-top: 0; }
+.main .empty-state { padding: 24px 0; border: 0; border-radius: 0; background: none; text-align: left; color: var(--nf-secondary); }
+.editor-steps { gap: 2px; padding: 3px; border-radius: 12px; background: var(--nf-subtle); }
+.editor-steps button { min-height: 38px; padding: 6px 12px; border: 0; border-radius: 9px; background: none; color: var(--nf-secondary); font-size: 14px; }
+.editor-steps [aria-current] { background: var(--nf-surface); color: var(--nf-text); box-shadow: 0 0 0 1px var(--nf-controlBorder); }

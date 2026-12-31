@@ -95,13 +95,13 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
                 expect(page.get_by_text('No audit events yet.',exact=True)).to_be_visible()
                 page.screenshot(path=str(ROOT / '.test-preview/assistant-audit-empty-desktop.png'),full_page=True)
                 page.goto(address + '/settings/ai')
-                expect(page.get_by_role('heading', name='AI and MCP', exact=True)).to_be_visible()
+                expect(page.get_by_role('heading', name='Assistant', exact=True)).to_be_visible()
                 expect(page.get_by_role('button', name='Open Nightfeed assistant')).to_have_count(0)
                 assert page.get_by_label('API type',exact=True).evaluate(control_style) == reference_select
                 field_styles=page.locator('.ai-form .field input').evaluate_all('(els)=>els.map(el=>{const s=getComputedStyle(el);return [s.minHeight,s.borderRadius,s.fontSize,s.borderColor]})')
                 assert all(value == [reference_select[i] for i in (0,1,2,4)] for value in field_styles), field_styles
-                header=page.locator('.account-page-heading')
-                assert header.locator('.button-row a').evaluate_all('(els)=>Math.abs(els[0].getBoundingClientRect().top-els[1].getBoundingClientRect().top)<1')
+                expect(page.get_by_role('link', name='Back to settings')).to_be_visible()
+                expect(page.get_by_role('link', name='Assistant history')).to_be_visible()
                 page.get_by_label('Connection name', exact=True).fill('Home model')
                 page.get_by_label('API base URL', exact=True).fill('http://ollama:11434/v1')
                 page.get_by_label('Model', exact=True).fill('fixture-model')
