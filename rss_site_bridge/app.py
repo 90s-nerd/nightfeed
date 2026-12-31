@@ -512,11 +512,18 @@ class SafeBrowserSession:
                         return
                     route.continue_()
 
+                def offer_window(url):
+                    if not any(part in (urlparse(url).hostname or "").lower() for part in SAFE_BROWSER_BLOCKED_HOST_PARTS):
+                        guard.offer(url)
+
                 def handle_popup_route(route):
-                    # Only new windows get here, as the page has its own rules. Nothing is loaded for them.
-                    if not any(part in (urlparse(route.request.url).hostname or "").lower() for part in SAFE_BROWSER_BLOCKED_HOST_PARTS):
-                        guard.offer(route.request.url)
-                    route.abort("aborted")
+                    # Only new windows get here, as the page has its own rules. Nothing is loaded for them, but they get an
+                    # empty page: refusing the request can leave a half-open window that holds up everyone who attaches.
+                    offer_window(route.request.url)
+                    route.fulfill(content_type="text/html", body="")
+
+                # A window may be closed before it asks for its page, and one from a frame is not always announced.
+                navigation_events.on("Page.windowOpen", lambda event: offer_window(event["url"]))
 
                 def handle_popup(popup):
                     nonlocal popup_attempts

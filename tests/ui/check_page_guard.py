@@ -109,6 +109,14 @@ with TemporaryDirectory() as temp, patch.object(Page, 'route', fixture_route(ori
                 expect(title).to_have_text('Topic')
                 expect(address).to_have_value(HOME)
             assert not [url for url in loaded if 'ads' in url], loaded
+            closed = next(iter(_safe_browser_sessions.values())).execute('state')['popup_attempts']
+            assert closed == 2, f'Both windows must be closed, not {closed}.'  # The other taps moved the page itself.
+            # A window left half open would hold up whoever attaches to the browser next.
+            answers = []
+            check = Thread(target=lambda: answers.append(fetch_html_browser(HOME + 'list').html), daemon=True)
+            check.start()
+            check.join(12)
+            assert answers and '<p>List</p>' in answers[0], 'An automatic check must work while Safe Browser is open.'
             page.screenshot(path=str(ROOT / '.test-preview/safe-browser-stopped.png'))
             assert not page.evaluate('document.documentElement.scrollWidth > innerWidth + 1')
 
