@@ -112,6 +112,9 @@ def proposal(db, data):
         what = plural(count, noun)
         view['items'] = [item['title'] for item in payload.get('items', [])] if count <= 3 else []
         if action.startswith('delete'): view.update(title=f'Delete {what}?', warning='This can’t be undone.', approve='Delete', deny='Keep them' if count > 1 else 'Keep it', danger=True)
+        if action == 'delete_all' and count > 1:
+            unread, source = payload['unread'], f" from {payload['feed_title']}" if payload['feed_title'] else ''
+            view.update(title=f'Delete all {what}{source}?', note='None of them have been read yet.' if unread == count else f'{unread} of them {"is" if unread == 1 else "are"} unread.' if unread else '', approve=f'Delete all {count}')
         elif action.startswith('mark'): view.update(title=f'Mark {what} read?', note='Anything that arrives later stays unread.', approve='Mark read')
         else: view.update(title=f"{'Save' if action == 'save' else 'Remove'} {what}{'' if action == 'save' else ' from saved'}?", approve='Save' if action == 'save' else 'Remove')
     elif kind == 'task':

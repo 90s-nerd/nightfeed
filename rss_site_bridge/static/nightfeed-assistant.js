@@ -250,6 +250,8 @@
         if (action.notification_action?.startsWith('delete') || new URL(location.href).searchParams.get('status') === 'unread') row.remove();
         else { row.classList.remove('notification-unread'); row.querySelector('.notification-dot')?.remove(); row.querySelector(`form[action="/notifications/${id}/read"]`)?.remove(); }
       }
+      const list=document.querySelector('main .list-stack');
+      if (action.notification_action?.startsWith('delete') && list && !list.children.length) list.replaceWith(node('div', 'No notifications here.', 'empty-state'));
     }
     if (data.browser_action?.topic_action) {
       const action=data.browser_action;
