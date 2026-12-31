@@ -76,7 +76,7 @@
   };
   const deviceContext = () => { let token=''; try { token=localStorage.getItem('nightfeed.push.device') || ''; } catch (_) {} return {device_token:token, appearance:document.documentElement.dataset.theme || 'system'}; };
   // IDs only: the server looks up titles with this account's permissions.
-  const visibleItems = () => Array.from(document.querySelectorAll('main [data-topic-id], .item-card[data-topic-id]'), item => Number(item.dataset.topicId)).filter(Number.isSafeInteger).slice(0, 25);
+  const visibleItems = () => Array.from(document.querySelectorAll('main [data-topic-id], .item-card[data-topic-id]'), item => item.closest('details:not([open])') ? NaN : Number(item.dataset.topicId)).filter(Number.isSafeInteger).slice(0, 25);
   // One round button at a time: stop while working, send when there is something to send, else dictate.
   const showSend = () => {
     const empty = !input.value.trim() && !images.length, canRecord = Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);

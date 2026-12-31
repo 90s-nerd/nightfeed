@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from markupsafe import Markup
 
+from . import grouping
 from .downloaders import register as register_downloaders, eligible_profiles, MAX_SUBMISSION_BYTES, encryption_key
 from .downloader_adapters import parse_magnet
 from .push_notifications import register as register_push, initialize as initialize_push, enqueue as enqueue_push
@@ -965,8 +966,6 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         # Called only by signed-in pages, so sign-in screens never read feed names.
         return {"navigation": lambda: navigation_summary(Path(app.config["DATABASE_PATH"]))}
 
-    app.add_template_filter(topic_label, "topic_label")
-
     @app.post("/api/topics/seen")
     def topics_seen_route():
         try:
@@ -1005,7 +1004,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 return jsonify(error="Topic not found."), 404
             conn.execute("UPDATE feed_items SET saved_at = ? WHERE id = ?", (utcnow_text() if payload["saved"] else None, item_id))
             conn.commit()
-        return jsonify(saved=payload["saved"])
+        return jsonify(saved=payload["saved"], saved_count=navigation_summary(Path(app.config["DATABASE_PATH"]))["saved_count"])
 
     @app.post("/api/topics/seen-all")
     def topics_seen_all_route():
@@ -1350,13 +1349,31 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             params.extend([query] * 3)
         source = " FROM feed_items i JOIN profiles p ON p.id=i.profile_id" + where
         with closing(connect_db(db_path)) as conn:
-            total, new_total = conn.execute("SELECT COUNT(*), COALESCE(SUM(i.seen_at IS NULL OR i.seen_at >= ?), 0)" + source, [view["started_at"], *params]).fetchone()
+            grouping.register(conn)
+            # Pages hold titles, not items: the first match in the chosen order stands for its group.
+            matched = "WITH matched AS (SELECT i.*, p.feed_title, p.priority, (i.seen_at IS NULL OR i.seen_at >= ?) AS is_new, topic_group(i.title, i.link) AS group_key" + source + ")"
+            params = [view["started_at"], *params]
+            total, new_total = conn.execute(matched + " SELECT COUNT(DISTINCT group_key), COUNT(DISTINCT CASE WHEN is_new THEN group_key END) FROM matched", params).fetchone()
             page = pagination_page(total)
-            items = conn.execute("SELECT i.*, p.feed_title, p.priority, (i.seen_at IS NULL OR i.seen_at >= ?) AS is_new" + source + " ORDER BY " + orders[sort] + " LIMIT 25 OFFSET ?", [view["started_at"], *params, (page - 1) * 25]).fetchall()
+            order = orders[sort].replace("p.", "i.")
+            items = conn.execute(matched + ", ranked AS (SELECT i.*, ROW_NUMBER() OVER (PARTITION BY group_key ORDER BY " + order + ") AS position, MAX(is_new) OVER (PARTITION BY group_key) AS group_new FROM matched i) SELECT * FROM ranked i WHERE position = 1 ORDER BY " + order + " LIMIT 25 OFFSET ?", [*params, (page - 1) * 25]).fetchall()
+            # Related items ignore the search and filters, so a group always shows everything known about its title.
+            related = conn.execute("SELECT i.*, p.feed_title, (i.seen_at IS NULL OR i.seen_at >= ?) AS is_new, topic_group(i.title, i.link) AS group_key FROM feed_items i JOIN profiles p ON p.id=i.profile_id WHERE i.id <= ? AND group_key IN (SELECT value FROM json_each(?)) ORDER BY i.discovered_at DESC, i.id DESC",
+                                   [view["started_at"], view["ceiling"], json.dumps([item["group_key"] for item in items])]).fetchall()
         items = [dict(item) for item in items]
-        for item in items:
+        related = [dict(item) for item in related]
+        for item in items + related:
             item["is_updated"] = bool(item["seen_at"] and item["updated_at"] and item["updated_at"] > item["seen_at"] and (not item["update_seen_at"] or item["update_seen_at"] < item["updated_at"] or item["update_seen_at"] >= view["started_at"]))
             item["topic_changes"] = json.loads(item["changes_json"])
+            item["label"] = topic_label(item["title"])
+        for item in items:
+            item["related"] = [other for other in related if other["group_key"] == item["group_key"] and other["id"] != item["id"]]
+            item["is_new"] = item["group_new"]
+            item["group_updated"] = any(other["is_updated"] for other in [item, *item["related"]])
+            item["label"] = group_label([item, *item["related"]])
+            item["feed_count"] = len({other["profile_id"] for other in [item, *item["related"]]})
+            # Seeing the title counts for its new or changed related items, too.
+            item["unseen_related"] = {other["id"]: other["updated_at"] or "" for other in item["related"] if other["is_new"] or other["is_updated"]}
         def page_url(number):
             return url_for("timeline", q=query, sort=sort, feed=selected, page=number, browse=view_token, new_only="1" if new_only else None, saved_only="1" if saved_only else None)
         scope = [profile for profile in profiles if not selected or profile.id in selected]
@@ -3578,18 +3595,20 @@ def list_profiles(db_path: Path) -> list[StoredProfile]:
 
 
 def navigation_summary(db_path: Path) -> dict[str, Any]:
+    """Menu entries and their counts. Like the list, counts are titles rather than items."""
     with closing(connect_db(db_path)) as conn:
-        rows = conn.execute(
-            """
-            SELECT p.id, p.feed_title, p.active, p.last_status,
-                   (SELECT COUNT(*) FROM feed_items fi WHERE fi.profile_id = p.id AND fi.seen_at IS NULL) AS new_count
-            FROM profiles p
-            ORDER BY p.created_at DESC
-            """
-        ).fetchall()
-        saved = conn.execute("SELECT COUNT(*) FROM feed_items WHERE saved_at IS NOT NULL").fetchone()[0]
-    feeds = [dict(row) for row in rows]
-    return {"feeds": feeds, "new_count": sum(feed["new_count"] for feed in feeds), "saved_count": saved}
+        feeds = [dict(row) for row in conn.execute("SELECT id, feed_title, active, last_status FROM profiles ORDER BY created_at DESC")]
+        rows = conn.execute("SELECT profile_id, title, link, seen_at, saved_at FROM feed_items WHERE seen_at IS NULL OR saved_at IS NOT NULL").fetchall()
+    new, saved = {}, set()
+    for row in rows:
+        key = grouping.group_key(row["title"], row["link"])
+        if row["seen_at"] is None:
+            new.setdefault(row["profile_id"], set()).add(key)
+        if row["saved_at"] is not None:
+            saved.add(key)
+    for feed in feeds:
+        feed["new_count"] = len(new.get(feed["id"], ()))
+    return {"feeds": feeds, "new_count": len(set().union(*new.values())), "saved_count": len(saved)}
 
 
 RELEASE_TITLE = re.compile(r"^(?P<name>[^\[\]]*?\S)\s*\((?P<year>(?:19|20)\d{2})\)\s*(?P<rest>.+)$", re.DOTALL)
@@ -3602,14 +3621,29 @@ RELEASE_LANGUAGES = {
 }
 
 
-def topic_label(title: str) -> dict[str, str]:
+def topic_label(title: str) -> dict[str, Any]:
     """Split a release-style title into a short name and its details; leave any other title whole."""
     match = RELEASE_TITLE.match(title.strip())
     if not match or not RELEASE_QUALITY.search(match["rest"]):
-        return {"name": title, "details": ""}
+        return {"name": title, "details": "", "season": "", "languages": [], "qualities": []}
     languages = dict.fromkeys(RELEASE_LANGUAGES[word] for word in re.findall(r"[a-z]+", match["rest"].lower()) if word in RELEASE_LANGUAGES)
     qualities = dict.fromkeys(value.upper() if value.lower() == "4k" else value.lower() for value in RELEASE_QUALITY.findall(match["rest"]))
-    return {"name": f"{match['name']} ({match['year']})", "details": " · ".join(filter(None, (", ".join(languages), ", ".join(qualities))))}
+    season = grouping.SEASON.search(match["rest"])
+    return release_label(f"{match['name']} ({match['year']})", f"Season {int(season.group(1))}" if season else "", list(languages), list(qualities))
+
+
+def release_label(name: str, season: str, languages: list[str], qualities: list[str]) -> dict[str, Any]:
+    return {"name": name, "season": season, "languages": languages, "qualities": qualities,
+            "details": " · ".join(filter(None, (season, ", ".join(languages), ", ".join(qualities))))}
+
+
+def group_label(items: list[dict[str, Any]]) -> dict[str, Any]:
+    """Name a group after its first item that has a name, with every language and quality in the group."""
+    labels = [item["label"] for item in items if item["label"]["details"]]
+    if not labels:
+        return items[0]["label"]
+    return release_label(labels[0]["name"], labels[0]["season"],
+                         *(list(dict.fromkeys(value for label in labels for value in label[key])) for key in ("languages", "qualities")))
 
 
 def get_profile_by_id(db_path: Path, profile_id: int) -> StoredProfile | None:

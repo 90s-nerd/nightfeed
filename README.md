@@ -9,6 +9,7 @@ Nightfeed is open source under the [MIT License](LICENSE.md), which permits pers
 - Stores source profiles in SQLite.
 - Persists discovered feed items so each source has a permanent feed URL.
 - Labels unseen topics NEW and puts them first in the default timeline. A title visible for one continuous second is recorded as seen; opening a topic also records it. Badges and pagination stay stable during a browsing session. Existing topics are marked seen on the initial upgrade. Seen state is shared across devices and users of the same Nightfeed instance.
+- Shows a title once when several feeds, languages or qualities carry it, with the related items one tap away. Releases match by name, year and season; other titles only when their wording is the same. A new related item labels the whole group NEW. RSS feeds and notifications still list every item.
 - Filter the timeline to new topics or saved bookmarks, or press **Mark all seen** to catch up, with Undo. Saving a topic keeps it available after it is seen. Previously seen topics show UPDATED when their title or summary changes, with a before/after summary accumulated until the update is seen. Bookmarks are shared across the instance.
 - Refreshes sources on demand and on a background timer.
 - Opens refresh notifications as saved reports showing new entries, before/after updates, and failure diagnostics. Opening a report marks it as read; changed entries include Open safely links. Reports created before this feature retain their existing summary; entry-level history is recorded for subsequent refreshes.
@@ -712,7 +713,7 @@ Feed requests also perform a due-check on access, so if a feed URL is opened aft
 
 ## Timeline and browsing
 
-The home page combines all stored feed items. Search titles, summaries and links, select feeds, and sort by newest, oldest, title or feed priority. Higher priority values sort first. Both the timeline and feed detail pages show 25 items per page with Previous/Next links. Max items still controls extraction per refresh and RSS output, not access to historical stored items. Dates reflect when Nightfeed discovered an item.
+The home page combines all stored feed items. Search titles, summaries and links, select feeds, and sort by newest, oldest, title or feed priority. Higher priority values sort first. The timeline shows 25 titles per page, counting related items as one, and feed detail pages show 25 items, with Previous/Next links. Max items still controls extraction per refresh and RSS output, not access to historical stored items. Dates reflect when Nightfeed discovered an item.
 
 ## Calendar schedules and selector traversal
 
