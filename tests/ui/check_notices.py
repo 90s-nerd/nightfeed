@@ -21,7 +21,7 @@ with TemporaryDirectory() as temp, patch('rss_site_bridge.app.extract_feed_entri
     origin = f'http://127.0.0.1:{server.server_port}'
     try:
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(channel='chrome', headless=True)
+            browser = pw.chromium.launch(headless=True)
             page = browser.new_page(); authenticate_page(page, app, origin)
             page.clock.install()
             errors = []

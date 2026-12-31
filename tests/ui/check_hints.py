@@ -24,7 +24,7 @@ with TemporaryDirectory() as temp:
     checks = 0
     try:
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(channel='chrome', headless=True)
+            browser = pw.chromium.launch(headless=True)
             page = browser.new_page(); authenticate_page(page, app, origin)
             page.on('pageerror', lambda e: errors.append(str(e)))
             for theme in ['light', 'dark']:

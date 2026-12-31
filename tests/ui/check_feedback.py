@@ -4,12 +4,10 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 from contextlib import closing, ExitStack
 from unittest.mock import patch
-from io import BytesIO
 import json
 import sys
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / 'tests')]
-from PIL import Image
 from playwright.sync_api import sync_playwright, expect
 from werkzeug.serving import make_server
 from rss_site_bridge.app import create_app, create_profile, FeedRequest, connect_db
@@ -21,6 +19,8 @@ class BrowserFixture:
     id = 'fixture'
     expired = False
     return_to = '/'
+    @property
+    def closed(self): return self.expired
     def execute(self, action, **kwargs):
         if self.expired: raise RuntimeError('Session expired')
         if action == 'screenshot': return self.frame
@@ -47,7 +47,6 @@ def run():
                          (profile.id,'Sample story','https://example.com/story','A brief summary.','2026-10-01T12:00:00+00:00'))
             conn.execute("INSERT INTO notifications(profile_id,event_type,severity,category,title,message,source_url,created_at) VALUES(?,?,?,?,?,?,?,?)", (profile.id,'refresh','info','success','Refresh complete','Collected one item.','https://example.com/topics','2026-10-01T12:00:00+00:00'))
             conn.commit()
-        image = Image.new('RGB',(1280,800),(240,242,244)); buf = BytesIO(); image.save(buf,'JPEG'); fixture.frame = buf.getvalue()
         stack.enter_context(patch('rss_site_bridge.app.create_safe_browser_session', return_value=fixture))
         stack.enter_context(patch.dict(d.ADAPTERS, qbittorrent=FakeDownloader))
         FakeDownloader.present=False; FakeDownloader.failure=None; FakeDownloader.added=[]
@@ -56,7 +55,8 @@ def run():
         origin=f'http://127.0.0.1:{server.server_port}'
         try:
             with sync_playwright() as pw:
-                browser=pw.chromium.launch(channel='chrome',headless=True)
+                browser=pw.chromium.launch(headless=True)
+                blank=browser.new_page(viewport={'width':1280,'height':800}); fixture.frame=blank.screenshot(type='jpeg'); blank.close()
                 for timezone, expected in [('America/Chicago','07:00 AM'),('Asia/Tokyo','09:00 PM')]:
                     ctx=browser.new_context(timezone_id=timezone,locale='en-US',viewport={'width':1440,'height':1000})
                     page=ctx.new_page(); authenticate_page(page, app, origin); page.on('pageerror',lambda e: errors.append(str(e)))

@@ -38,7 +38,8 @@ with TemporaryDirectory() as temp:
                     assert first.get_by_role('button',name='Delete',exact=True).evaluate("el => getComputedStyle(el).color !== getComputedStyle(el.closest('.row-menu-content').querySelector('button')).color")
                     page.keyboard.press('Escape');expect(menu).to_be_hidden();expect(summary).to_be_focused()
                     summary.click();page.locator('.topbar').click(position={'x':page.locator('.topbar').bounding_box()['width']-1,'y':1});expect(menu).to_be_hidden()
-                    summary.click();rows.nth(1).locator('summary').focus();page.keyboard.press('Enter');expect(menu).to_be_hidden()
+                    # Opening moves focus asynchronously; wait, or Enter can land on Mark read.
+                    summary.click();expect(first.get_by_role('button',name='Mark read',exact=True)).to_be_focused();rows.nth(1).locator('summary').focus();page.keyboard.press('Enter');expect(menu).to_be_hidden()
                     page.locator('.topbar').click(position={'x':page.locator('.topbar').bounding_box()['width']-1,'y':1})
                     assert not page.evaluate('document.documentElement.scrollWidth>innerWidth+1')
                     page.screenshot(path=f'.test-preview/refreshed-ui/compact-notifications-{width}-{theme}.png')

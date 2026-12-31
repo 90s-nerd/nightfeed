@@ -39,7 +39,7 @@ def run():
         origin = f'http://127.0.0.1:{server.server_port}'
         try:
             with sync_playwright() as pw:
-                browser = pw.chromium.launch(channel='chrome', headless=True)
+                browser = pw.chromium.launch(headless=True)
                 page = browser.new_page(); authenticate_page(page, app, origin)
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 routes = {'timeline': '/', 'feeds': '/feeds', 'settings': '/settings', 'compose': '/compose',

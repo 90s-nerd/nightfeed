@@ -59,7 +59,7 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
     try:
         with patch('rss_site_bridge.assistant_provider.test_connection', return_value=True), patch('rss_site_bridge.assistant_provider.complete', side_effect=fake_complete), patch('rss_site_bridge.assistant_provider.transcribe', return_value='Search my saved Linux content'), patch('rss_site_bridge.assistant_services.fetch_document', return_value=core.FetchedDocument(HTML, CONFIG['source_url'])):
             with sync_playwright() as playwright:
-                browser = playwright.chromium.launch(channel='chrome')
+                browser = playwright.chromium.launch()
                 context = browser.new_context(viewport={'width':1440,'height':1000})
                 context.add_cookies([dict(name='nightfeed_auth', value=client.get_cookie('nightfeed_auth').value, url=address)])
                 page = context.new_page()

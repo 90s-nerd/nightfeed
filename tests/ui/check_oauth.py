@@ -34,7 +34,7 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
                       resource=address + '/mcp', scope='nightfeed:access', state='browser-fixture',
                       code_challenge=create_s256_code_challenge(verifier), code_challenge_method='S256')
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(channel='chrome')
+            browser = playwright.chromium.launch()
             context = browser.new_context(ignore_https_errors=True, viewport=dict(width=1280, height=900), reduced_motion='reduce')
             page = context.new_page()
             errors = []
@@ -45,7 +45,6 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
             primary_style = page.get_by_role('button', name='Save MCP settings').evaluate(button_style)
             secondary_style = page.get_by_role('link', name='Back to settings').evaluate(button_style)
             page.screenshot(path=str(ROOT / '.test-preview/oauth-settings-desktop.png'), full_page=True)
-            page.route(callback + '**', lambda route: route.fulfill(status=200, content_type='text/html', body='<h1>Client callback fixture</h1>'))
             page.goto(address + '/oauth/authorize?' + urlencode(params))
             expect(page.get_by_role('heading', name='Connect ChatGPT fixture to Nightfeed?')).to_be_visible()
             assert page.get_by_role('button', name='Allow connection').evaluate(button_style) == primary_style
@@ -57,9 +56,10 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
             page.emulate_media(color_scheme='dark')
             page.screenshot(path=str(ROOT / '.test-preview/oauth-consent-mobile-dark.png'), full_page=True)
             page.emulate_media(color_scheme='light')
-            page.get_by_role('button', name='Allow connection').click()
-            page.wait_for_url(callback + '**')
-            returned = parse_qs(urlsplit(page.url).query)
+            # The reserved .example callback host never resolves, so read the redirect the browser attempted.
+            with page.expect_event('requestfailed', lambda request: request.url.startswith(callback)) as redirected:
+                page.get_by_role('button', name='Allow connection').click()
+            returned = parse_qs(urlsplit(redirected.value.url).query)
             assert returned['state'] == ['browser-fixture'] and returned['iss'] == [address]
             response = context.request.post(address + '/oauth/token', form=dict(
                 client_id=client['client_id'], grant_type='authorization_code', code=returned['code'][0],

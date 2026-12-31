@@ -9,7 +9,7 @@ WORKDIR /app
 
 RUN mkdir -p /app/data
 
-COPY pyproject.toml setup.py README.md LICENSE.md ./
+COPY pyproject.toml setup.py requirements.lock README.md LICENSE.md ./
 COPY rss_site_bridge ./rss_site_bridge
 COPY wsgi.py ./
 
@@ -19,7 +19,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir ".[browser]" \
+    && pip install --no-cache-dir --require-hashes -r requirements.lock \
+    && pip install --no-cache-dir --no-deps . \
     && python -m playwright install --with-deps chromium
 
 EXPOSE 5000
