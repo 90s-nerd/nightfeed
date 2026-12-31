@@ -38,3 +38,6 @@ data/*.sqlite3
 
 # Nightfeed's own browser profile
 *.browser/
+
+# The ad server list Nightfeed fetches
+*.adlist*

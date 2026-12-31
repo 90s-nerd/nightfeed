@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from playwright.sync_api import BrowserContext, Page, expect, sync_playwright
 from werkzeug.serving import make_server
+from rss_site_bridge.ad_hosts import ad_hosts
 from rss_site_bridge.app import _safe_browser_sessions, fetch_html_browser
 from rss_site_bridge.shared_browser import shared_browser
 from ui_auth_support import create_ui_app, authenticate_page
@@ -47,6 +48,11 @@ PAGE = '<title>Topic</title><body style="margin:0">' + ''.join((
        const layer = document.createElement('div'); layer.style = 'position:fixed;inset:0;z-index:2147483647';
        layer.innerHTML = '<iframe style="width:100%;height:100%;border:0" srcdoc="<body onclick=&quot;parent.document.title=1&quot;>Show content"></iframe>';
        document.documentElement.append(layer); }, 50)</script>''',
+    # A box in a corner, outside the body. The chat button is made the same way, but belongs to the page.
+    '''<script>addEventListener('load', () => { for (const [name, parent] of [['box', document.documentElement], ['chat', document.body]]) {
+       const corner = document.createElement('div'); corner.id = name; corner.style = 'position:fixed;right:0;bottom:0;width:90px;height:90px;z-index:2147483647';
+       corner.innerHTML = '<iframe style="width:100%;height:100%;border:0" srcdoc="Hello"></iframe>'; parent.append(corner); } })</script>''',
+    '<script src="https://listed.example.org/ad.js"></script>',
     at(420, '<a href="/next">Next page</a>'),
 ))
 
@@ -99,7 +105,18 @@ with TemporaryDirectory() as temp, patch.object(Page, 'route', fixture_route(ori
                 scale = box['width'] / 390
                 screen.click(position={'x': 40 * scale, 'y': (top + 12) * scale})
 
+            ad_hosts._hosts = frozenset({'listed.example.org'})
             home()
+            corners = []
+            evaluate = Page.evaluate
+
+            def look(owner, *args, **kwargs):
+                corners[:] = evaluate(owner, "[...document.querySelectorAll('#box, #chat')].map(el => el.id)") if owner.url == HOME else corners
+                return evaluate(owner, *args, **kwargs)
+            with patch.object(Page, 'evaluate', look):
+                next(iter(_safe_browser_sessions.values())).execute('state')
+            assert corners == ['chat'], corners
+            assert not [url for url in loaded if 'listed' in url], loaded
             for top, offers in ((20, ['ads.example.org']), (60, ['ads.example.org', 'ads2.example.net']), (100, ['ads.example.org']),
                                 (220, ['ads.example.org']), (340, ['ads.example.org']), (380, ['ads.example.org'])):
                 tap(top)
@@ -108,6 +125,10 @@ with TemporaryDirectory() as temp, patch.object(Page, 'route', fixture_route(ori
                 assert sorted(buttons.all_text_contents()) == offers, (top, buttons.all_text_contents())
                 expect(title).to_have_text('Topic')
                 expect(address).to_have_value(HOME)
+                # A new tab covers the page for a moment, after which it must not be drawn at the size of the window.
+                page.wait_for_timeout(500)
+                size = screen.evaluate('image => [image.naturalWidth, image.naturalHeight]')
+                assert size == [390, 844], (top, size)
             assert not [url for url in loaded if 'ads' in url], loaded
             closed = next(iter(_safe_browser_sessions.values())).execute('state')['popup_attempts']
             assert closed == 2, f'Both windows must be closed, not {closed}.'  # The other taps moved the page itself.

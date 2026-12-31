@@ -3,8 +3,9 @@ from __future__ import annotations
 from markupsafe import Markup
 
 from . import grouping
+from .ad_hosts import ad_hosts
 from .live_view import LiveView
-from .page_guard import PageGuard
+from .page_guard import PageGuard, site
 from .shared_browser import shared_browser
 from .site_feed import FEED_TYPES, advertised_feeds, feed_list, feed_to_html, first_feed, matching, usual_feeds
 from .downloaders import register as register_downloaders, eligible_profiles, MAX_SUBMISSION_BYTES, encryption_key
@@ -122,6 +123,13 @@ SAFE_BROWSER_BLOCKED_HOST_PARTS = (
     "adsco.re",
     "displayvertising.",
 )
+
+
+def is_ad_address(url: str) -> bool:
+    hostname = (urlparse(url).hostname or "").lower()
+    return any(part in hostname for part in SAFE_BROWSER_BLOCKED_HOST_PARTS) or ad_hosts.lists(url)
+
+
 _safe_browser_sessions: dict[str, "SafeBrowserSession"] = {}
 _safe_browser_sessions_lock = Lock()
 
@@ -409,15 +417,17 @@ class SafeBrowserSession:
                         }, () => {});
                       });
                       window.print = () => {};
-                      // Ad scripts lay a see-through frame of their own making over the whole page, so that every tap is theirs.
-                      // Consent notices and human checks come from an address or are part of the page, and stay.
+                      // Ad scripts add frames of their own making on top of the page: see-through ones over all of it, so that every
+                      // tap is theirs, or a box outside the page's body. Consent notices, chat buttons and human checks come from an
+                      // address or are part of the body, and stay.
                       const clearCovers = () => {
                         for (const frame of document.querySelectorAll('iframe')) {
                           if (/^https?:/i.test(frame.src)) continue;
                           let cover = null;
                           for (let el = frame; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
-                            const box = el.getBoundingClientRect();
-                            if (getComputedStyle(el).position === 'fixed' && box.width >= innerWidth * .8 && box.height >= innerHeight * .8) cover = el;
+                            const box = el.getBoundingClientRect(), {position} = getComputedStyle(el);
+                            if (position === 'fixed' && box.width >= innerWidth * .8 && box.height >= innerHeight * .8) cover = el;
+                            if (el.parentElement === document.documentElement && (position === 'fixed' || position === 'absolute')) cover = el;
                           }
                           cover?.remove();
                         }
@@ -457,7 +467,7 @@ class SafeBrowserSession:
                 def may_leave(source, url):
                     allowed = guard.allows(url, page.url)
                     if not allowed:
-                        guard.offer(url)
+                        offer_page(url)
                     return allowed
 
                 context.expose_binding("__nightfeedMayLeave", may_leave)
@@ -486,16 +496,21 @@ class SafeBrowserSession:
                 page.set_default_navigation_timeout(15000)
                 page.set_default_timeout(15000)
 
+                def offer_page(url):
+                    if not is_ad_address(url):
+                        guard.offer(url)
+
                 def handle_route(route):
                     nonlocal blocked_requests
                     parsed = urlparse(route.request.url)
-                    hostname = (parsed.hostname or "").lower()
                     if parsed.scheme not in {"http", "https", "data", "blob", "about"}:
                         blocked_requests += 1
                         route.abort()
                         return
-                    if route.request.resource_type in {"websocket"} or any(
-                        part in hostname for part in SAFE_BROWSER_BLOCKED_HOST_PARTS
+                    # What the person opens is theirs, and so is what that site loads from itself.
+                    opening = route.request.is_navigation_request() and route.request.frame == page.main_frame
+                    if route.request.resource_type in {"websocket"} or (
+                        not opening and site(route.request.url) != site(page.url) and is_ad_address(route.request.url)
                     ):
                         blocked_requests += 1
                         route.abort()
@@ -504,26 +519,22 @@ class SafeBrowserSession:
                         blocked_requests += 1
                         route.abort()
                         return
-                    if route.request.is_navigation_request() and route.request.frame == page.main_frame and not guard.allows(
+                    if opening and not guard.allows(
                         route.request.url, page.url, form=route.request.method == "POST" or route.request.url == form_target
                     ):
-                        guard.offer(route.request.url)
+                        offer_page(route.request.url)
                         route.abort("aborted")  # Any other reason would replace the page with an error.
                         return
                     route.continue_()
 
-                def offer_window(url):
-                    if not any(part in (urlparse(url).hostname or "").lower() for part in SAFE_BROWSER_BLOCKED_HOST_PARTS):
-                        guard.offer(url)
-
                 def handle_popup_route(route):
                     # Only new windows get here, as the page has its own rules. Nothing is loaded for them, but they get an
                     # empty page: refusing the request can leave a half-open window that holds up everyone who attaches.
-                    offer_window(route.request.url)
+                    offer_page(route.request.url)
                     route.fulfill(content_type="text/html", body="")
 
                 # A window may be closed before it asks for its page, and one from a frame is not always announced.
-                navigation_events.on("Page.windowOpen", lambda event: offer_window(event["url"]))
+                navigation_events.on("Page.windowOpen", lambda event: offer_page(event["url"]))
 
                 def handle_popup(popup):
                     nonlocal popup_attempts
@@ -579,8 +590,16 @@ class SafeBrowserSession:
                 page.wait_for_timeout(400)
                 self.ready.set()
 
+                misshapen = False
+                reshaped, reshapes = 0.0, 0
+
                 def live_picture(event):
-                    self.live.show(base64.b64decode(event["data"]))
+                    nonlocal misshapen, reshapes
+                    size, viewport = event["metadata"], page.viewport_size
+                    misshapen = abs(size["deviceWidth"] - viewport["width"]) > 1 or abs(size["deviceHeight"] - viewport["height"]) > 1
+                    if not misshapen:
+                        reshapes = 0
+                        self.live.show(base64.b64decode(event["data"]))
                     try:
                         navigation_events.send("Page.screencastFrameAck", {"sessionId": event["sessionId"]})
                     except PlaywrightError:
@@ -721,6 +740,15 @@ class SafeBrowserSession:
                         break
                     if time.monotonic() - cookies_checked > 5:
                         keep_cookies()
+                    if misshapen and time.monotonic() - reshaped > .5:
+                        # After a new tab covered the page, Chromium draws it at the size of the window. Asking for the same
+                        # size again changes nothing, so ask for another one first.
+                        reshaped, reshapes, viewport = time.monotonic(), reshapes + 1, page.viewport_size
+                        if reshapes > 3:
+                            log_event(logging.WARNING, "safe_browser_live_view_failed", error="The picture kept the wrong size.")
+                            self.live.stop()  # Single screenshots always have the right size.
+                        page.set_viewport_size({"width": viewport["width"], "height": viewport["height"] + 1})
+                        page.set_viewport_size(viewport)
                     if viewer is not self.live.viewer:
                         previous, viewer = viewer, self.live.viewer
                         try:
@@ -1038,6 +1066,7 @@ def is_safe_browser_url(value: str) -> bool:
 
 
 def create_safe_browser_session(source_url: str, profile_id: int | None = None, item_id: int | None = None) -> SafeBrowserSession:
+    ad_hosts.refresh()
     if not (source_url == "" and profile_id is None and item_id is None) and not is_safe_browser_url(source_url):
         raise RuntimeError("Only public http or https URLs can be opened safely.")
     session = SafeBrowserSession(source_url, profile_id, item_id)
@@ -1096,6 +1125,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
 
     init_db(Path(app.config["DATABASE_PATH"]))
     shared_browser.profile = Path(app.config["DATABASE_PATH"]).with_suffix(".browser").absolute()
+    if not app.config.get("TESTING"):
+        ad_hosts.use(Path(app.config["DATABASE_PATH"]).with_suffix(".adlist").absolute())
     shared_browser.timezone = lambda: get_app_settings(Path(app.config["DATABASE_PATH"])).timezone_name
     from .auth import register as register_auth, same_origin
     register_auth(app)
