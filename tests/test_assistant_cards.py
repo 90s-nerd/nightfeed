@@ -129,6 +129,21 @@ class CardTests(unittest.TestCase):
         self.assertEqual(self.rows('SELECT COUNT(*) FROM notifications'), [(0,)])
         self.assertNotIn('Delete them all', suggested())
 
+    def test_every_notification_delete_is_worded_as_a_delete(self):
+        service, feed = self.chat(), self.create_feed()
+        def view(**arguments):
+            draft = service.call('propose_notification_action', arguments)
+            shown = cards.present(self.db, service.access, dict(kind='draft', data=draft))['data']['view']
+            return shown['title'], shown['approve'], shown['deny'], shown['danger'], shown['warning']
+        warning = 'This can’t be undone.'
+        self.seed_notifications(feed.id, 1)
+        single = ('Delete 1 notification?', 'Delete', 'Keep it', True, warning)
+        self.assertEqual(view(action='delete', notification_id=1), single)
+        self.assertEqual(view(action='delete_all'), single)
+        self.seed_notifications(feed.id, 2)
+        core.mark_notification_read(self.db, 1); core.mark_notification_read(self.db, 2)
+        self.assertEqual(view(action='delete_read'), ('Delete 2 notifications?', 'Delete', 'Keep them', True, warning))
+
     def test_undo_is_bound_to_its_conversation_and_owner(self):
         service, feed = self.chat(), self.create_feed()
         draft = service.call('propose_feed_state', dict(feed_id=feed.id, active=False))
