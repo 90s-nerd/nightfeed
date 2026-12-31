@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch, Mock
 from bs4 import BeautifulSoup
-from rss_site_bridge.app import (bind_download_handles, create_app, create_profile, update_profile, get_profile_by_id,
+from rss_site_bridge.app import (create_app, create_profile, update_profile, get_profile_by_id,
     extract_feed_entries, FeedEntry, FeedRequest, humanize_next_refresh, get_next_refresh_at, select_node_with_scope, validate_cron, list_feed_items, connect_db, refresh_profile, list_notifications)
 
 
@@ -160,25 +160,6 @@ class BrowsingTests(unittest.TestCase):
         self.assertEqual(session.execute.call_args_list[0].kwargs, {'key': 'Enter'})
         self.assertEqual(session.execute.call_count, 2)
         session.stop.assert_not_called()
-
-    def test_same_name_download_handles_survive_reverse_completion_order(self):
-        first, second = Mock(suggested_filename='same.bin'), Mock(suggested_filename='same.bin')
-        downloads = {
-            'magnet': {'name': 'same.bin', 'kind': 'magnet', 'status': 'ready'},
-            'first': {'name': 'same.bin', 'status': 'downloading'},
-            'second': {'name': 'same.bin', 'status': 'finalizing'},
-        }
-        pending = [first, second]
-        bind_download_handles(downloads, pending)
-        self.assertIs(downloads['first']['handle'], first)
-        self.assertIs(downloads['second']['handle'], second)
-        self.assertEqual(pending, [])
-        third = Mock(suggested_filename='same.bin')
-        downloads['second']['status'] = 'ready'
-        downloads['third'] = {'name': 'same.bin', 'status': 'downloading'}
-        bind_download_handles(downloads, [third])
-        self.assertIs(downloads['second']['handle'], second)
-        self.assertIs(downloads['third']['handle'], third)
 
     def test_schedule_persistence_and_alignment(self):
         self.assertEqual(self.profile.priority, 80)

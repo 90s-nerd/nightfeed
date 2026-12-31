@@ -1,6 +1,6 @@
 from auth_support import authenticated_client
 from datetime import datetime, timedelta, timezone
-from contextlib import closing
+from contextlib import closing, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import smtplib
@@ -475,32 +475,20 @@ class AppTestCase(unittest.TestCase):
             def content(self) -> str:
                 return "<html><body>ok</body></html>"
 
+            def close(self):
+                self.closed = True
+
         class FakeContext:
-            def __init__(self):
-                self.page = FakePage()
+            page = FakePage()
 
             def new_page(self):
                 return self.page
 
-            def close(self):
-                return None
-
         class FakeBrowser:
-            def __init__(self):
-                self.context = FakeContext()
-
-            def new_context(self, **_kwargs):
-                return self.context
-
-            def close(self):
-                return None
-
-        class FakeChromium:
-            def launch(self, headless: bool):
-                return FakeBrowser()
+            contexts = [FakeContext()]
 
         class FakePlaywright:
-            chromium = FakeChromium()
+            pass
 
         class FakePlaywrightManager:
             def __enter__(self):
@@ -515,11 +503,12 @@ class AppTestCase(unittest.TestCase):
         fake_playwright = types.ModuleType("playwright")
         fake_playwright.sync_api = fake_sync_api
 
-        with patch.dict(sys.modules, {"playwright": fake_playwright, "playwright.sync_api": fake_sync_api}):
+        with patch.dict(sys.modules, {"playwright": fake_playwright, "playwright.sync_api": fake_sync_api}), patch("rss_site_bridge.app.shared_browser.attach", return_value=nullcontext(FakeBrowser())):
             fetched = fetch_html_browser("https://example.com/forum")
 
         self.assertEqual("<html><body>ok</body></html>", fetched.html)
         self.assertEqual("https://example.com/forum", fetched.final_url)
+        self.assertTrue(FakeContext.page.closed)
 
     def test_refresh_profile_persists_canonical_source_url_after_redirect(self):
         with TemporaryDirectory() as tmpdir:

@@ -13,6 +13,7 @@ from playwright.sync_api import CDPSession, Error as PlaywrightError, Page, sync
 from werkzeug.serving import make_server
 from rss_site_bridge.app import _safe_browser_sessions
 from rss_site_bridge import downloaders as d
+from rss_site_bridge.shared_browser import shared_browser
 from rss_site_bridge.downloader_adapters import WebAPIv2Downloader
 from ui_auth_support import create_ui_app, authenticate_page
 
@@ -388,5 +389,6 @@ with TemporaryDirectory() as temp, patch.object(Page, 'route', fixture_route), p
     finally:
         for session in list(_safe_browser_sessions.values()):
             session.stop()
+        shared_browser.close()
         server.shutdown()
 print('PASS: desktop/mobile form typing, deletion, Unicode/IME, Enter, Next field, email keyboard mode, long-press/right-click link copying, anchor/JavaScript magnets, submission, duplicate prevention, file downloads, private URL blocking, navigation, delayed submission/navigation, same-URL reload, focus loss, validation, multiline Enter, cross-site Enter recovery without replay or session expiry, and close.')
