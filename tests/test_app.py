@@ -459,6 +459,9 @@ class AppTestCase(unittest.TestCase):
             def set_default_timeout(self, _timeout: int):
                 return None
 
+            def add_init_script(self, script):
+                pass
+
             def route(self, _pattern: str, handler):
                 self._handler = handler
 

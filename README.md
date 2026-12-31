@@ -17,7 +17,7 @@ Nightfeed is open source under the [MIT License](LICENSE.md), which permits pers
 - Follows RSS and Atom feeds as well as pages. Paste a feed's address or the page's. When a site refuses automatic visits, or no list is found on the page, Nightfeed looks for the site's own feed: the one the page names, or the usual addresses on the same host. A feed that lists the same items as the page is also preferred, since its links stay the same.
 - Uses HTTP-only fetching by default.
 - Offers an optional browser mode for pages that need JavaScript or turn away simple visits. It is the full Chromium with a lasting profile, shared with Safe Browser.
-- Opens stored topics or any public HTTP/HTTPS URL in an optional interactive browser with popup and ad-request controls.
+- Opens stored topics or any public HTTP/HTTPS URL in an optional interactive browser. Pages can't open windows, send you to a site you didn't choose, or cover themselves with an ad layer; what was stopped is listed so you can open it.
 - Captures user-triggered browser downloads and serves them from a temporary Nightfeed download tray.
 - Skips off-site topic links when building the feed. A refresh fails only when every matched link is off-site.
 

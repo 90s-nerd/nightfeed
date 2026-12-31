@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 from unittest.mock import patch
 import logging
+import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -121,6 +122,10 @@ with TemporaryDirectory() as temp, patch.object(Page, 'route', fixture_route), p
                 if width < 768: page.locator('[data-feed-menu-toggle]').click()
                 expect(page.get_by_role('link', name='Safe Browser')).to_be_visible()
                 assert not page.evaluate('document.documentElement.scrollWidth > innerWidth + 1')
+                # Until the browser first answers, the page must not offer a history that isn't there.
+                waiting = []
+                answers = re.compile(r'/safe-browser/[^/]+/(state|command)$')
+                context.route(answers, lambda route: waiting.append(route))
                 page.get_by_role('link', name='Safe Browser').click()
                 address = page.get_by_role('textbox', name='Website URL')
                 typing_tools = page.locator('[data-browser-typing-tools]')
@@ -132,6 +137,14 @@ with TemporaryDirectory() as temp, patch.object(Page, 'route', fixture_route), p
                 expect(page.locator('[data-browser-original]')).to_be_hidden()
                 expect(page.get_by_role('button', name='Back', exact=True)).to_be_disabled()
                 expect(page.get_by_role('button', name='Forward', exact=True)).to_be_disabled()
+                for _ in range(150):
+                    if waiting:
+                        break
+                    page.wait_for_timeout(100)
+                assert waiting, 'the page has not asked the browser for its state'
+                while waiting:
+                    waiting.pop().continue_()
+                context.unroute(answers)
                 address.fill('safe-browser.example.test/')
                 # Polling must preserve the URL before submission.
                 page.wait_for_timeout(2600)

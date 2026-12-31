@@ -48,8 +48,8 @@ playwright install chromium</pre>
   </div>
   <div class="safe-browser-toolbar">
     <div class="safe-browser-nav">
-      <button class="btn btn-secondary" type="button" data-browser-action="back" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button>
-      <button class="btn btn-secondary" type="button" data-browser-action="forward" aria-label="Forward"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+      <button class="btn btn-secondary" type="button" data-browser-action="back" aria-label="Back" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button>
+      <button class="btn btn-secondary" type="button" data-browser-action="forward" aria-label="Forward" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
       <button class="btn btn-secondary" type="button" data-browser-action="reload" aria-label="Reload"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.1-5M19 4v4h-4"/></svg></button>
     </div>
     <form class="safe-browser-address" data-browser-address-form autocomplete="off">
@@ -89,6 +89,7 @@ playwright install chromium</pre>
     <span data-browser-title>{{ 'Ready to browse' if standalone else 'Loading page…' }}</span>
     <span hidden><strong data-browser-blocked>0</strong> ads and trackers blocked</span>
     <span hidden><strong data-browser-popups>0</strong> popups stopped</span>
+    <span class="safe-browser-stopped" data-browser-stopped hidden>Stopped from opening:</span>
   </div>
 
   <div class="safe-browser-typing" data-browser-typing-tools hidden>
@@ -203,6 +204,8 @@ playwright install chromium</pre>
     address.addEventListener('focus', hideTyping);
     const title = browser.querySelector("[data-browser-title]");
     const blocked = browser.querySelector("[data-browser-blocked]");
+    const stopped = browser.querySelector("[data-browser-stopped]");
+    let lastStopped = '[]';
     const popups = browser.querySelector("[data-browser-popups]");
     const downloadMenu = browser.querySelector("[data-browser-download-menu]");
     const downloadToggle = browser.querySelector("[data-browser-download-toggle]");
@@ -395,6 +398,19 @@ playwright install chromium</pre>
       if (!typingTools.hidden && document.activeElement !== typing && !inputQueue.length) syncTyping(state.focused_input);
       blocked.textContent = state.blocked_requests || 0; blocked.parentElement.hidden = !state.blocked_requests;
       popups.textContent = state.popup_attempts || 0; popups.parentElement.hidden = !state.popup_attempts;
+      const offered = JSON.stringify(state.stopped_pages || []);
+      if (offered !== lastStopped) {
+        lastStopped = offered;
+        const pages = state.stopped_pages || [];
+        stopped.hidden = !pages.length;
+        stopped.replaceChildren('Stopped from opening:', ...pages.map(({url, host}) => {
+          const button = document.createElement('button');
+          Object.assign(button, {type: 'button', textContent: host, title: url});
+          button.setAttribute('aria-label', `Open ${host}`);
+          button.addEventListener('click', () => command('navigate', {url}));
+          return button;
+        }));
+      }
       viewportWidth = Number(state.viewport_width) || viewportWidth;
       viewportHeight = Number(state.viewport_height) || viewportHeight;
       renderScroll(state);
