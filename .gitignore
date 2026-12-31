@@ -35,3 +35,6 @@ data/*.sqlite3
 .test-preview/
 *.downloaders.key
 *.setup-token
+
+# Nightfeed's own browser profile
+*.browser/

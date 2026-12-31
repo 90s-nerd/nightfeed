@@ -16,12 +16,12 @@ Nightfeed is open source under the [MIT License](LICENSE.md), which permits pers
 - Sends optional Web Push summaries to individual devices, with feed selection, quiet hours, and daily limits. Includes a short Home Screen installation guide in Settings.
 - Follows RSS and Atom feeds as well as pages. Paste a feed's address or the page's. When a site refuses automatic visits, or no list is found on the page, Nightfeed looks for the site's own feed: the one the page names, or the usual addresses on the same host. A feed that lists the same items as the page is also preferred, since its links stay the same.
 - Uses HTTP-only fetching by default.
-- Offers an optional hardened browser mode for JavaScript-rendered pages.
-- Opens stored topics or any public HTTP/HTTPS URL in an optional interactive, isolated browser with popup and ad-request controls.
+- Offers an optional browser mode for pages that need JavaScript or turn away simple visits. It is the full Chromium with a lasting profile, shared with Safe Browser.
+- Opens stored topics or any public HTTP/HTTPS URL in an optional interactive browser with popup and ad-request controls.
 - Captures user-triggered browser downloads and serves them from a temporary Nightfeed download tray.
 - Skips off-site topic links when building the feed. A refresh fails only when every matched link is off-site.
 
-The default mode is the safest path for noisy sites because it never opens a browser. If a site renders the topic list with JavaScript, browser mode uses Playwright in a locked-down context that blocks popups, third-party requests, downloads, and off-site navigations.
+The default mode is the safest path for noisy sites because it never opens a browser. If a site renders the topic list with JavaScript, browser mode opens it in the shared browser, and blocks popups, third-party requests, downloads, and off-site navigations.
 
 ## Run
 
@@ -485,7 +485,11 @@ pip install ".[browser]"
 playwright install chromium
 ```
 
-The same optional Playwright installation powers **Open safely** on stored topics and **Safe Browser** in the menu. Safe Browser starts with an empty address bar: paste a public HTTP/HTTPS URL and click Go. It includes the same back/forward/reload controls, desktop/mobile viewports, Downloads tray, and Send to downloader workflow, without requiring a saved feed or topic. Safe browser sessions run for up to ten minutes after the user stops interacting. New windows are suppressed, common advertising hosts and non-public network targets are blocked, and files initiated by the user appear in the session's Downloads tray. Session cookies and downloaded temporary files are removed when the session ends.
+The same optional Playwright installation powers **Open safely** on stored topics and **Safe Browser** in the menu. Safe Browser starts with an empty address bar: paste a public HTTP/HTTPS URL and click Go. It includes the same back/forward/reload controls, desktop/mobile viewports, Downloads tray, and Send to downloader workflow, without requiring a saved feed or topic. Safe browser sessions run for up to ten minutes after the user stops interacting. New windows are suppressed, common advertising hosts and non-public network targets are blocked, and files initiated by the user appear in the session's Downloads tray. Downloaded temporary files are removed when the session ends.
+
+Checks and Safe Browser use one full Chromium. Where the server has no screen it runs on a virtual one (Xvfb, included in the Docker image), because many sites refuse a browser without a window. Nothing about it is disguised, so some sites still refuse it or ask whether you are human. Open such a site in Safe Browser and answer there: cookies are kept and used by later checks, for as long as the site accepts them. The browser starts when needed and closes after two quiet minutes. Expect it to use up to about 750 MB while open.
+
+Its profile is the `.browser` folder next to the database, such as `data/rss_site_bridge.browser`. It holds cookies, so treat it like the database: keep it private, and leave it out of backups you share. To forget every site, stop Nightfeed and delete that folder. Set `NIGHTFEED_BROWSER_WINDOW=0` to run without a window, or `1` to require one, for example on a Mac.
 
 ### Safe-browser streaming roadmap
 

@@ -38,7 +38,7 @@ HELP.extend([
     dict(title='Appearance and device preferences', url='/settings#appearance', text='Settings → Theme selects system, light or dark for this device. Displayed dates use the device timezone. Browser push permissions are device-specific; enable them from Settings on the device receiving notifications.'),
     dict(title='Email configuration', url='/settings#email', text='Settings → Email, time zone and address configures SMTP host, port, username, password, TLS, sender and recipient. Configure credentials in Settings, not chat. Chat can propose non-secret email settings and preserve saved credentials. Use the email test in Settings to verify delivery.'),
     dict(title='Feed URLs and RSS clients', url='/settings', text='Public base URL controls generated feed URLs behind reverse proxies. Each feed has an RSS URL for your reader. Configure the external HTTPS app address in Settings. Account API keys are scoped separately from feed URLs.'),
-    dict(title='Safe browser requirements', url='/', text='Open a saved topic safely from its feed or ask chat to open a saved search result safely. This requires browser support installed on the server. The isolated view is for saved content; arbitrary URL browsing and general web search are not supported.'),
+    dict(title='Safe browser requirements', url='/', text='Open a saved topic safely from its feed or ask chat to open a saved search result safely. This requires browser support installed on the server. This view is for saved content; arbitrary URL browsing and general web search are not supported.'),
     dict(title='Downloaders', url='/settings/downloaders', text='Configure supported downloader connections in Settings → Downloaders. Connection credentials stay encrypted on the server. Send eligible stored content to a configured downloader from the item actions; inspect delivery status and connection tests in Settings.'),
     dict(title='Refresh troubleshooting', url='/feeds', text='Check feed status and last error. Empty previews usually mean selectors or title filters need adjustment. HTTP mode cannot render JavaScript; try browser mode if the site requires it. Browser mode requires Chromium. Check listing-page structure, network access and source availability before changing schedules.'),
     dict(title='AI usage and audit history', url='/settings/ai/audit', text='Settings → Assistant → Assistant history records chat requests, provider calls, transcription, tool calls and approvals including failures. Token counts depend on provider usage metadata. Configure USD prices per million tokens for cost estimates. Unknown usage or cost is unavailable, not zero. Audit history is separate from conversation history.'),
@@ -727,7 +727,8 @@ class Services:
         if row['kind'] == 'refresh':
             try:
                 profile = self.feed(row['profile_id'])
-                document = fetch_document(profile.source_url, profile.fetch_mode)
+                # A site may only open for the browser that scheduled checks use.
+                document = None if profile.fetch_mode == 'browser' else fetch_document(profile.source_url, profile.fetch_mode)
                 if self.access.check_active: self.access.check_active()
                 changes = core.refresh_profile(self.db, row['profile_id'], document=document, include_item_ids=True)
                 result['message'] = 'Feed refreshed.'

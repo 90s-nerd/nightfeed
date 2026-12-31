@@ -51,6 +51,7 @@ with tempfile.TemporaryDirectory() as directory, sync_playwright() as pw, patch(
             page.get_by_role('button', name='Continue').click()
             page.get_by_label('Call it').fill(f'Releases {count}')
             page.get_by_label('Check', exact=True).select_option('60')
+            page.wait_for_load_state()
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
             page.get_by_role('button', name='Add feed').click()
             expect(page.get_by_text(f'Now following Releases {count}.', exact=True)).to_be_visible()

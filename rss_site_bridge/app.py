@@ -3,6 +3,7 @@ from __future__ import annotations
 from markupsafe import Markup
 
 from . import grouping
+from .shared_browser import shared_browser
 from .site_feed import FEED_TYPES, advertised_feeds, feed_list, feed_to_html, first_feed, matching, usual_feeds
 from .downloaders import register as register_downloaders, eligible_profiles, MAX_SUBMISSION_BYTES, encryption_key
 from .downloader_adapters import parse_magnet
@@ -267,20 +268,6 @@ class Notification:
     metadata_json: str
 
 
-def bind_download_handles(downloads: dict[str, dict[str, Any]], pending: list[Any]) -> None:
-    """Match Playwright handles in start order, before transfer completion can reorder them."""
-    for item in list(downloads.values()):
-        if item.get("kind") == "magnet":
-            continue
-        if "handle" in item:
-            continue
-        handle = next((candidate for candidate in pending
-                       if Path(candidate.suggested_filename).name == item["name"]), None)
-        if handle is not None:
-            pending.remove(handle)
-            item["handle"] = handle
-
-
 class SafeBrowserSession:
     def __init__(self, source_url: str, profile_id: int | None, item_id: int | None):
         self.id = secrets.token_urlsafe(24)
@@ -345,14 +332,29 @@ class SafeBrowserSession:
         magnet_error = ""
 
         try:
-            with TemporaryDirectory(prefix="nightfeed-safe-") as download_dir, sync_playwright() as playwright:
-                browser = playwright.chromium.launch(headless=True)
+            with TemporaryDirectory(prefix="nightfeed-safe-") as download_dir, sync_playwright() as playwright, shared_browser.attach(playwright) as browser:
+                # Each session has its own downloads and windows, but brings and leaves the lasting profile's cookies, so
+                # a check that was answered or a choice that was made here also counts for the automatic checks.
+                lasting = browser.contexts[0]
                 context = browser.new_context(
                     accept_downloads=True,
                     java_script_enabled=True,
                     service_workers="block",
                     viewport=SAFE_BROWSER_VIEWPORT,
                 )
+                kept_cookies = lasting.cookies()
+                context.add_cookies(kept_cookies)
+                cookies_checked = time.monotonic()
+
+                def keep_cookies():
+                    nonlocal kept_cookies, cookies_checked
+                    cookies_checked = time.monotonic()
+                    cookies = context.cookies()
+                    changed = [cookie for cookie in cookies if cookie not in kept_cookies]
+                    if changed:
+                        lasting.add_cookies(changed)
+                    kept_cookies = cookies
+
                 def capture_magnet(source, uri):
                     nonlocal magnet_error
                     # Capturing only offers a review action; it never contacts a downloader.
@@ -378,6 +380,15 @@ class SafeBrowserSession:
                 context.add_init_script(
                     """
                     (() => {
+                      // A browser with a window asks which program should open a link like magnet: or mailto:, or how to
+                      // print, and takes no input until someone answers. Nobody can see that question here.
+                      window.navigation?.addEventListener('navigate', (event) => {
+                        const target = event.destination.url;
+                        if (/^(https?|about|blob|data|javascript|file):/i.test(target) || !event.cancelable) return;
+                        event.preventDefault();
+                        if (/^magnet:/i.test(target)) window.__nightfeedCaptureMagnet(target).catch(() => {});
+                      });
+                      window.print = () => {};
                       const originalOpen = window.open;
                       window.open = function(url, ...args) {
                         if (/^magnet:/i.test(String(url))) {
@@ -414,6 +425,8 @@ class SafeBrowserSession:
                 page.on("framenavigated", document_navigated)
                 navigation_events = context.new_cdp_session(page)
                 navigation_events.send("Page.enable")
+                own_frames = {navigation_events.send("Page.getFrameTree")["frameTree"]["frame"]["id"]}
+                navigation_events.on("Page.frameAttached", lambda event: own_frames.add(event["frameId"]))
                 navigation_events.on("Page.frameRequestedNavigation", lambda event: (
                     capture_magnet(None, event["url"]) if event.get("url", "").lower().startswith("magnet:") else None
                 ))
@@ -446,16 +459,18 @@ class SafeBrowserSession:
                     popup.close()
 
                 # Chromium writes files independently of the input worker. CDP events
-                # report progress without blocking on Playwright download.save_as().
+                # report progress without waiting for the transfer.
                 download_events = browser.new_browser_cdp_session()
                 download_events.send("Browser.setDownloadBehavior", {
                     "behavior": "allowAndName", "downloadPath": download_dir, "eventsEnabled": True,
+                    # The browser is shared, so this folder is only for this session's downloads.
+                    "browserContextId": navigation_events.send("Target.getTargetInfo")["targetInfo"]["browserContextId"],
                 })
-
-                pending_download_handles = []
 
                 def download_started(event):
                     guid = event["guid"]
+                    if event["frameId"] not in own_frames:
+                        return  # Every session in the shared browser hears about every download.
                     if time.monotonic() - last_user_interaction > 8:
                         download_events.send("Browser.cancelDownload", {"guid": guid})
                         return
@@ -471,16 +486,22 @@ class SafeBrowserSession:
                         return
                     item["size"] = int(event.get("receivedBytes", 0))
                     item["total"] = int(event.get("totalBytes", 0))
-                    item["status"] = {"completed": "finalizing", "canceled": "failed"}.get(event["state"], "downloading")
+                    item["status"] = {"completed": "ready", "canceled": "failed"}.get(event["state"], "downloading")
+                    if item["status"] == "ready":
+                        # The browser saved it under this name itself, so nothing is left to copy.
+                        try:
+                            item["size"] = item["path"].stat().st_size
+                        except OSError:
+                            item["status"] = "failed"
 
                 page.route("**/*", handle_route)
                 page.on("popup", handle_popup)
-                page.on("download", lambda download: pending_download_handles.append(download))
+                page.on("filechooser", lambda chooser: None)  # Listening keeps the browser from opening its own file window.
                 download_events.on("Browser.downloadWillBegin", download_started)
                 download_events.on("Browser.downloadProgress", download_progress)
-                response = page.goto(self.source_url, wait_until="domcontentloaded") if self.source_url else None
-                if response is not None and not response.ok:
-                    raise RuntimeError(f"Upstream HTTP error: {response.status} {response.status_text}")
+                if self.source_url:
+                    # A refusal is shown like any page: it may hold a check that only a person can answer.
+                    page.goto(self.source_url, wait_until="domcontentloaded")
                 page.wait_for_timeout(400)
                 self.ready.set()
 
@@ -604,21 +625,10 @@ class SafeBrowserSession:
                     }
 
                 while True:
-                    # Save only after Chromium reports completion, so slow transfers
-                    # never hold the input worker while waiting for network bytes.
-                    bind_download_handles(downloads, pending_download_handles)
-                    for item in list(downloads.values()):
-                        if item["status"] != "finalizing" or "handle" not in item:
-                            continue
-                        handle = item["handle"]
-                        try:
-                            handle.save_as(item["path"])
-                            item["size"] = item["path"].stat().st_size
-                            item["status"] = "ready"
-                        except PlaywrightError:
-                            item["status"] = "failed"
                     if time.monotonic() - self.last_activity > SAFE_BROWSER_SESSION_TTL_SECONDS:
                         break
+                    if time.monotonic() - cookies_checked > 5:
+                        keep_cookies()
                     try:
                         action, payload, command_response = self.commands.get_nowait()
                     except Empty:
@@ -746,8 +756,8 @@ class SafeBrowserSession:
                         command_response.put(result)
                     except BaseException as exc:
                         command_response.put(exc)
+                keep_cookies()
                 context.close()
-                browser.close()
         except BaseException as exc:
             self.error = str(exc)
             self.ready.set()
@@ -950,6 +960,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         app.config.update(test_config)
 
     init_db(Path(app.config["DATABASE_PATH"]))
+    shared_browser.profile = Path(app.config["DATABASE_PATH"]).with_suffix(".browser").absolute()
+    shared_browser.timezone = lambda: get_app_settings(Path(app.config["DATABASE_PATH"])).timezone_name
     from .auth import register as register_auth, same_origin
     register_auth(app)
     register_downloaders(app, get_safe_browser_session)
@@ -3114,14 +3126,8 @@ def fetch_html_browser(
     log_event(logging.INFO, "upstream_fetch_started", fetch_mode="browser", source_host=source_host(source_url))
 
     try:
-        with sync_playwright() as playwright:
-            emit_progress(progress, "Launching browser", "Starting a headless browser session.")
-            browser = playwright.chromium.launch(headless=True)
-            context = browser.new_context(
-                java_script_enabled=True,
-                service_workers="block",
-            )
-            page = context.new_page()
+        emit_progress(progress, "Launching browser", "Opening the page in Nightfeed's browser.")
+        with sync_playwright() as playwright, shared_browser.attach(playwright) as browser, closing(browser.contexts[0].new_page()) as page:
             page.set_default_navigation_timeout(15000)
             page.set_default_timeout(15000)
 
@@ -3196,8 +3202,6 @@ def fetch_html_browser(
                 )
                 raise ValueError("Source page exceeded the 2 MB response limit.")
 
-            context.close()
-            browser.close()
             log_event(
                 logging.INFO,
                 "upstream_fetch_completed",
