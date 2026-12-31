@@ -13,6 +13,11 @@ COPY pyproject.toml setup.py README.md LICENSE.md ./
 COPY rss_site_bridge ./rss_site_bridge
 COPY wsgi.py ./
 
+# Playwright's bundled Node.js needs libatomic, which the slim image does not include.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libatomic1 \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN pip install --no-cache-dir --upgrade pip \
     && pip install --no-cache-dir ".[browser]" \
     && python -m playwright install --with-deps chromium
