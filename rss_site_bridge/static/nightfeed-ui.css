@@ -28,6 +28,12 @@ body { background: var(--nf-canvas); font: 400 16px/24px -apple-system, BlinkMac
 body, input, select, textarea { color: var(--nf-text); }
 * { scrollbar-color: var(--nf-controlBorder) var(--nf-subtle); }
 :focus-visible { outline: 3px solid var(--nf-focus); outline-offset: 2px; }
+/* No ring after a tap or click. A field in use still gets a coloured border. */
+@media (forced-colors: none) {
+  :root[data-input=pointer] :focus-visible { outline: none !important; }
+  :root[data-input=pointer] :focus-visible::after { outline: none !important; }
+  :root[data-input=pointer] :is(input, textarea, select):focus { border-color: var(--nf-focus) !important; }
+}
 .skip-link { position: fixed; top: -100px; left: 16px; z-index: 3000; padding: 12px 16px; background: var(--nf-surface); border-radius: 12px; }
 .skip-link:focus { top: 12px; }
 .main { width: 100%; max-width: 1200px; margin: 0 auto; min-width: 0; padding: 40px; }

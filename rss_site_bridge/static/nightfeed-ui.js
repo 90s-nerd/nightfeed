@@ -1,3 +1,23 @@
+// Focus moves into menus and dialogs for everyone, but its ring is only useful to someone on a keyboard.
+(() => {
+  const root = document.documentElement;
+  const key = 'nightfeed.input';
+  const set = value => {
+    if (root.dataset.input === value) return;
+    root.dataset.input = value;
+    try { sessionStorage.setItem(key, value); } catch (_) { /* The next page starts over. */ }
+  };
+  let last = null;
+  try { last = sessionStorage.getItem(key); } catch (_) { /* Use the device's default. */ }
+  if (last === 'pointer' || last === 'keyboard') root.dataset.input = last;
+  else if (matchMedia('(pointer: coarse)').matches) root.dataset.input = 'pointer';
+  addEventListener('pointerdown', () => set('pointer'), true);
+  // Typing in a field, on screen or off, is not moving around by keyboard.
+  addEventListener('keydown', event => {
+    if (['Tab', 'Escape'].includes(event.key) || (event.key.startsWith('Arrow') && !event.target.matches?.('input, textarea, select'))) set('keyboard');
+  }, true);
+})();
+
 // Success confirmations expire; progress and errors remain until replaced.
 (() => {
   const timers = new WeakMap();
@@ -159,7 +179,14 @@ document.addEventListener('DOMContentLoaded', () => {
       const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
       const day = dayKey(date) === dayKey(now) ? 'Today' : dayKey(date) === dayKey(yesterday) ? 'Yesterday' : dayKey(date) === dayKey(tomorrow) ? 'Tomorrow' : new Intl.DateTimeFormat(undefined, {month:'short', day:'numeric', ...(date.getFullYear() !== now.getFullYear() ? {year:'numeric'} : {})}).format(date);
       const clock = new Intl.DateTimeFormat(undefined, {hour:'2-digit', minute:'2-digit'}).format(date);
-      const value = `${day} ${clock}`;
+      const mode = el.dataset.localTime;
+      const minutes = Math.floor((now - date) / 60000);
+      const plural = (count, unit) => `${count} ${unit}${count === 1 ? '' : 's'} ago`;
+      const at = `at ${new Intl.DateTimeFormat(undefined, {hour:'numeric', minute:'2-digit'}).format(date)}`;
+      const named = ['Yesterday', 'Tomorrow'].includes(day) ? day.toLowerCase() : day;
+      const value = mode === 'since' ? minutes < 1 ? 'just now' : minutes < 60 ? plural(minutes, 'minute') : minutes < 1440 ? plural(Math.floor(minutes / 60), 'hour') : `${named} ${at}`
+        : mode === 'next' ? date <= now ? 'due now' : day === 'Today' ? at : `${named} ${at}`
+        : `${day} ${clock}`;
       el.title = new Intl.DateTimeFormat(undefined, {dateStyle:'long', timeStyle:'short'}).format(date);
       if (el.textContent !== value) el.textContent = value;
     }
@@ -172,7 +199,7 @@ document.addEventListener('DOMContentLoaded', () => {
   window.nightfeedUnread = count => {
     if (!Number.isInteger(count) || count < 0) return;
     document.querySelectorAll('[data-unread-notifications]').forEach(badge => {
-      badge.querySelector('[data-unread-number]').textContent = count;
+      badge.textContent = count;
       badge.hidden = !count;
     });
   };
@@ -192,6 +219,10 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   document.addEventListener('DOMContentLoaded', () => {
     enhance();
+    // "3 hours ago" goes stale on a page left open.
+    const tick = () => document.querySelectorAll('time[data-local-time=since], time[data-local-time=next]').forEach(format);
+    setInterval(tick, 60000);
+    document.addEventListener('visibilitychange', tick);
     new MutationObserver(enhance).observe(document.body, {childList:true, subtree:true});
     document.querySelectorAll('[data-auto-search]').forEach(form => {
       let timer, controller, generation = 0;

@@ -1126,20 +1126,21 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         )
 
     @app.template_filter("local_datetime")
-    def local_datetime_filter(value: str | datetime) -> Markup:
+    def local_datetime_filter(value: str | datetime, mode: str = "") -> Markup:
         if not value:
             return Markup("Never")
         try:
             dt = value if isinstance(value, datetime) else datetime.fromisoformat(value.replace("Z", "+00:00"))
             if dt.tzinfo is None:
                 dt = dt.replace(tzinfo=timezone.utc)
-            return Markup(f'<time datetime="{escape(dt.isoformat())}" data-local-time>{escape(humanize_datetime(dt))}</time>')
+            return Markup(f'<time datetime="{escape(dt.isoformat())}" data-local-time{'=' + escape(mode) if mode else ''}>{escape(humanize_datetime(dt))}</time>')
         except ValueError:
             return Markup(escape(str(value)))
 
     @app.template_filter("human_datetime")
-    def human_datetime_filter(value: str | datetime) -> Markup:
-        return local_datetime_filter(value)
+    def human_datetime_filter(value: str | datetime, mode: str = "") -> Markup:
+        """Modes "since" and "next" read as part of a sentence: "3 hours ago", "at 12:00 PM"."""
+        return local_datetime_filter(value, mode)
 
     @app.template_filter("next_refresh_datetime")
     def next_refresh_datetime_filter(profile: StoredProfile) -> Markup:
