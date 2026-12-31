@@ -56,32 +56,34 @@ with TemporaryDirectory() as temp:
                   window.loadingSnapshot = {busy:link.getAttribute('aria-busy'), text:link.textContent.trim(), spinner:getComputedStyle(link, '::after').content};
                   event.preventDefault();
                 })''')
-                for selector in ('.safe-link', '.nav-link[href="/safe-browser"]'):
+                for selector in ('.topic-link', '.nav-link[href="/settings"]'):
+                    if width < 768 and selector != '.topic-link':
+                        page.locator('[data-feed-menu-toggle]').click()
                     link = page.locator(selector).first
                     link.click()
                     state = page.evaluate('window.loadingSnapshot')
                     assert state['busy'] == 'true', state
-                    assert state['text'] == ('Opening…' if selector == '.safe-link' else 'Safe Browser'), state
+                    assert state['text'] == ('Topic' if selector == '.topic-link' else 'Settings'), state
                     assert state['spinner'] == '\"\"', state
                     # Cancelled navigation must restore the link for another attempt.
                     expect(page.locator('.action-pending')).to_have_count(0)
-                    page.evaluate("selector => nightfeedBusy(document.querySelector(selector), true, selector === '.safe-link' ? 'Opening…' : '')", selector)
+                    page.evaluate("selector => nightfeedBusy(document.querySelector(selector), true, '')", selector)
                     # The repeated event is cancelled before reaching any action handler.
                     assert not link.evaluate("el => el.dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true}))")
-                    page.screenshot(path=f"/tmp/nightfeed-loading-{width}-{'open' if selector == '.safe-link' else 'nav'}.png")
+                    page.screenshot(path=f"/tmp/nightfeed-loading-{width}-{'open' if selector == '.topic-link' else 'nav'}.png")
                     page.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}))")
                     expect(page.locator('.action-pending')).to_have_count(0)
-                    expect(page.locator('.safe-link').first).to_have_text('Open safely')
+                    expect(page.locator('.topic-link').first).to_have_text('Topic')
                 # Modified/new-tab actions and same-page anchors stay unchanged.
                 page.evaluate("""() => {
-                  const link = document.querySelector('.safe-link');
+                  const link = document.querySelector('.topic-link');
                   link.addEventListener('click', e => e.preventDefault(), {once:true});
                   link.dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true, ctrlKey:true}));
                 }""")
                 expect(page.locator('.action-pending')).to_have_count(0)
                 page.emulate_media(reduced_motion='reduce')
-                page.evaluate("nightfeedBusy(document.querySelector('.safe-link'))")
-                assert page.locator('.safe-link').first.evaluate("el => getComputedStyle(el, '::after').animationName") == 'none'
+                page.evaluate("nightfeedBusy(document.querySelector('.topic-link'))")
+                assert page.locator('.topic-link').first.evaluate("el => getComputedStyle(el, '::after').animationName") == 'none'
                 page.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}))")
                 expect(page.locator('.action-pending')).to_have_count(0)
                 assert not errors, errors

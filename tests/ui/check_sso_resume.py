@@ -74,7 +74,7 @@ with TemporaryDirectory() as temp:
                 assert len(visits) == 1, visits
                 assert page.url == origin+'/feeds', page.url
                 # Local logout has no provider logout URL: do not silently sign back in.
-                page.locator('.account-menu > summary').click()
+                page.goto(origin+'/settings')
                 page.get_by_role('button', name='Log out', exact=True).click()
                 expect(page.get_by_role('status')).to_contain_text('You’re signed out of Nightfeed.')
                 page.goto(origin+'/feeds')

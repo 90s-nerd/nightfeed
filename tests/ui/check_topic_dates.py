@@ -49,18 +49,22 @@ with TemporaryDirectory() as temp:
                     for route in ['/',f'/profiles/{feed.id}']:
                         page.goto(origin+route)
                         heading=page.locator('.topic-heading')
-                        text=heading.locator('.topic-title');stamp=heading.locator('.topic-time')
-                        if width < 768:
+                        text=heading.locator('.topic-title');stamp=page.locator('.topic-time')
+                        if route == '/':
+                            clamp=heading.locator('h3')
+                            assert clamp.evaluate("el => getComputedStyle(el).webkitLineClamp === '2' && el.clientHeight <= 2 * parseFloat(getComputedStyle(el).lineHeight) + 2")
+                            assert stamp.bounding_box()['y'] >= clamp.bounding_box()['y'] + clamp.bounding_box()['height'] - 1
+                        elif width < 768:
                             assert text.evaluate("el => getComputedStyle(el).webkitLineClamp === '2' && el.scrollHeight > el.clientHeight && Math.abs(el.clientHeight - 2 * parseFloat(getComputedStyle(el).lineHeight)) < 2")
                         else:
                             assert text.evaluate("el => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis'")
-                        assert abs(text.bounding_box()['y']-stamp.bounding_box()['y']) < 10
+                        if route != '/': assert abs(text.bounding_box()['y']-stamp.bounding_box()['y']) < 10
                         assert heading.locator('.topic-link').get_attribute('title')==title
                         assert 'Discovered' not in heading.inner_text()
                         assert not page.evaluate('document.documentElement.scrollWidth > innerWidth + 1')
                         if route=='/' and width in [390,1440]:
                             page.screenshot(path=f'.test-preview/refreshed-ui/topic-dates-{width}-{theme}.png')
-                    for route in ['/','/feeds','/notifications']:
+                    for route in ['/feeds','/notifications']:
                         page.goto(origin+route)
                         link=page.locator('.feed-name-link').first
                         assert link.evaluate("el => getComputedStyle(el).color === getComputedStyle(document.documentElement).getPropertyValue('--nf-primary').trim() || getComputedStyle(el).color === (() => {const probe=document.createElement('span');probe.style.color='var(--nf-primary)';el.append(probe);const c=getComputedStyle(probe).color;probe.remove();return c;})()")
@@ -69,6 +73,6 @@ with TemporaryDirectory() as temp:
                         page.mouse.move(0,0)
             assert not errors,errors
             browser.close()
-        print('PASS: browser-local Today/Yesterday/Tomorrow and older dates; 12 compact row layouts; orange feed links and hover colors across three screens.')
+        print('PASS: browser-local Today/Yesterday/Tomorrow and older dates; 12 compact row layouts; orange feed links and hover colors across two screens.')
     finally:
         server.shutdown()

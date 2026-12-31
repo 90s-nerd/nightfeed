@@ -131,6 +131,8 @@ def run():
                         with page.expect_response(lambda response: response.url.endswith(f'/profiles/{original.id}/edit') and response.status == 400):
                             page.locator('[data-dialog-save]').click()
                         page.locator('[data-editor-errors]').wait_for(state='visible')
+                        # The errors are in the new page's HTML; its scripts must load before they can guard the draft.
+                        page.wait_for_load_state('load')
                         assert page.locator('[name=cron_expression]').input_value() == 'invalid calendar'
                         assert page.locator('[name=feed_title]').input_value() == f'Edited {theme} {width}'
                         assert get_profile_by_id(db, original.id).feed_title == saved_name
@@ -170,9 +172,9 @@ def run():
                             assert page.get_by_text('Stored story', exact=True).is_visible()
                         page.get_by_role('button', name='Refresh now').click()
                         page.locator('[data-items-view]').get_by_text('A previewed story', exact=True).wait_for()
-                        assert page.locator('[data-unread-notifications]').is_visible()
-                        assert int(page.locator('[data-unread-notifications]').inner_text()) > 0
                         assert page.url.endswith('view=items')
+                        page.goto(origin + '/settings')
+                        assert int(page.locator('[data-unread-notifications]').inner_text()) > 0
                         # Refresh inserts an item, so remove only the fixture insertion between runs.
                         with closing(connect_db(db)) as conn:
                             conn.execute("DELETE FROM feed_items WHERE profile_id=? AND link='https://example.com/story'", (original.id,))

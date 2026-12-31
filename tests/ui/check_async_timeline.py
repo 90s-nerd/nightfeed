@@ -36,6 +36,10 @@ def run():
                     page.goto(origin)
                     page.evaluate("window.originalSearch = document.querySelector('#search'); window.marker = 'same document';")
                     search = page.locator('#search')
+                    if width == 390:
+                        expect(search).to_be_hidden()
+                        page.locator('[data-search-open]').click()
+                        expect(search).to_be_focused()
                     reset = page.get_by_role('button', name='Reset search and filters')
                     expect(reset).to_be_hidden()
                     search.fill('Story 0')
@@ -45,8 +49,7 @@ def run():
                     expect(search).to_be_focused()
                     assert page.evaluate("originalSearch === document.querySelector('#search') && marker === 'same document'")
                     assert page.evaluate('originalSearch.selectionStart') == 7
-                    assert page.locator('.external-icon').count() == 10
-                    assert page.locator('.privacy-icon').count() == 10
+                    assert page.locator('.topic-link[href*="/safe"]').count() == 10
                     page.locator('.reading-filters summary').click()
                     expect(page.get_by_role('dialog', name='Search settings')).to_be_visible()
                     feed_option = page.locator('.search-settings-panel .check-option').filter(has=page.locator('[name=feed]'))
@@ -62,7 +65,7 @@ def run():
                         bounds = page.get_by_role('dialog').bounding_box()
                         query_bounds = search.bounding_box()
                         assert bounds['y'] == query_bounds['y'] + query_bounds['height'] + 8
-                        assert bounds['x'] + bounds['width'] == query_bounds['x'] + query_bounds['width']
+                        assert bounds['x'] >= 0 and bounds['x'] <= query_bounds['x']
                         assert not page.get_by_role('dialog').evaluate("el => el.matches(':modal')")
                     page.locator('#sort').select_option('title')
                     page.wait_for_url('**/*sort=title*')

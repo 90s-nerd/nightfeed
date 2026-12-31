@@ -17,43 +17,50 @@
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='nightfeed-mark.svg') }}">
     <script src="{{ url_for('static', filename='nightfeed-ui.js') }}"></script>
     <script src="{{ url_for('static', filename='nightfeed-seen.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='nightfeed-shell.js') }}" defer></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='nightfeed-legacy.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='nightfeed-tokens.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='nightfeed-ui.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='nightfeed-auth.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='nightfeed-shell.css') }}">
     {% if request.path.startswith('/settings/ai') %}<link rel="stylesheet" href="{{ url_for('static', filename='nightfeed-ai-settings.css') }}">{% endif %}
   </head>
   <body class="{% block body_class %}{% endblock %}">
     <a class="skip-link" href="#main-content">Skip to content</a>
     <div class="app-shell">
+      {% if auth_user %}
+      {% set nav = navigation() %}
+      {% set nav_feeds = request.args.getlist('feed') if request.path == '/' else [profile.id|string] if request.path.startswith('/profiles/') and profile is defined and profile and profile.id else [] %}
+      {% set nav_place = 'feed' if nav_feeds|length == 1 else 'saved' if request.path == '/' and request.args.get('saved_only') == '1' and not nav_feeds else 'all' if request.path == '/' and not nav_feeds else '' %}
       <aside class="sidebar">
-        <div class="sidebar-header">
-          <a class="brand" href="/" aria-label="Nightfeed home">
-            <img class="brand-mark" src="{{ url_for('static', filename='nightfeed-mark.svg') }}" width="44" height="44" alt="">
-            <div class="brand-copy"><strong>Nightfeed</strong><span>Your web. One feed.</span></div>
-          </a>
-        </div>
-        <div class="sidebar-menu">
-          <nav class="nav-list" aria-label="Primary navigation">
-            {% for href, label, icon, active in [('/', 'Timeline', 'timeline', request.path == '/'), ('/feeds', 'Feeds', 'feeds', request.path == '/feeds' or request.path.startswith('/profiles') or request.path == '/compose'), ('/safe-browser', 'Safe Browser', 'browser', request.path.startswith('/safe-browser')), ('/notifications', 'Notifications', 'notifications', request.path.startswith('/notifications')), ('/settings', 'Settings', 'settings', request.path.startswith('/settings'))] %}
-            <a class="nav-link {% if active %}active{% endif %}" href="{{ href }}" {% if active %}aria-current="page"{% endif %}>
-              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-                {% if icon == 'browser' %}<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M7 6.5h1M10 6.5h1"/>{% endif %}
-                {% if icon == 'timeline' %}<path d="M4 5h16M4 12h16M4 19h10"/>{% elif icon == 'feeds' %}<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 8h8M8 12h8M8 16h4"/>{% elif icon == 'notifications' %}<path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5l-2 3ZM10 21h4"/>{% elif icon == 'settings' %}<path d="M9.13 5.07L9.92 2.22L14.08 2.22L14.87 5.07L17.45 3.61L20.39 6.55L18.93 9.13L21.78 9.92L21.78 14.08L18.93 14.87L20.39 17.45L17.45 20.39L14.87 18.93L14.08 21.78L9.92 21.78L9.13 18.93L6.55 20.39L3.61 17.45L5.07 14.87L2.22 14.08L2.22 9.92L5.07 9.13L3.61 6.55L6.55 3.61L9.13 5.07Z" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.5"/>{% endif %}
-              </svg>
-              <span>{% if icon == 'browser' %}<span class="nav-label-extra">Safe </span>Browser{% else %}{{ label }}{% endif %}</span>
-              {% if icon == 'notifications' %}<span class="pill" data-unread-notifications aria-label="{{ g.unread_notification_count }} unread notifications" {% if not g.unread_notification_count %}hidden{% endif %}>{{ g.unread_notification_count }}</span>{% endif %}
-            </a>
+        <div class="sidebar-header"><a class="brand" href="/" aria-label="Nightfeed home">Nightfeed</a></div>
+        {% block search %}
+        <form class="nav-search" action="/" method="get" role="search">
+          <label class="sr-only" for="search">Search</label>
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
+          <input type="search" id="search" name="q" placeholder="Search">
+        </form>
+        {% endblock %}
+        <div class="sidebar-menu" id="feed-menu" data-feed-menu>
+          <nav class="nav-list" aria-label="Primary navigation" data-nav-list>
+            <a class="nav-link {% if nav_place == 'all' %}active{% endif %}" href="/" {% if nav_place == 'all' %}aria-current="page"{% endif %}><span class="nav-name">Everything</span>{% if nav.new_count %}<span class="nav-count" data-nav-new>{{ nav.new_count }}<span class="sr-only"> new</span></span>{% endif %}</a>
+            <a class="nav-link {% if nav_place == 'saved' %}active{% endif %}" href="/?saved_only=1" {% if nav_place == 'saved' %}aria-current="page"{% endif %}><span class="nav-name">Saved</span><span class="nav-count" data-nav-saved {% if not nav.saved_count %}hidden{% endif %}>{{ nav.saved_count }}</span></a>
+            {% for feed in nav.feeds %}{% set current = nav_place == 'feed' and nav_feeds[0] == feed.id|string %}
+            <a class="nav-link {% if current %}active{% endif %}" href="/?feed={{ feed.id }}" {% if current %}aria-current="page"{% endif %}><span class="nav-name" title="{{ feed.feed_title }}">{{ feed.feed_title }}</span>{% if not feed.active %}<span class="nav-count">Off</span>{% elif feed.last_status == 'error' %}<span class="nav-count nav-problem">Problem</span>{% elif feed.new_count %}<span class="nav-count" data-nav-new>{{ feed.new_count }}<span class="sr-only"> new</span></span>{% endif %}</a>
             {% endfor %}
           </nav>
-          {% if auth_user %}
-          <details class="account-menu">
-            <summary aria-label="Account menu"><span class="account-avatar" aria-hidden="true">{{ auth_user.name[:1]|upper }}</span><span class="account-identity"><strong>{{ auth_user.name }}</strong><small>Account</small></span><svg class="account-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></summary>
-            <div class="account-dropdown"><a href="{{ url_for('auth.profile') }}">Manage profile</a><a href="{{ url_for('auth.security') }}">Security settings</a><form method="post" action="{{ url_for('auth.logout') }}" data-auth-logout><input type="hidden" name="auth_csrf" value="{{ auth_csrf }}"><button type="submit">Log out</button></form></div>
-          </details>
-          {% endif %}
+          <div class="nav-actions">
+            <a class="nav-link" href="/compose" {% if request.path == '/compose' %}aria-current="page"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Follow a site</span></a>
+            <a class="nav-link nav-settings {% if request.path.startswith('/settings') %}active{% endif %}" href="/settings" {% if request.path.startswith('/settings') %}aria-current="page"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span>Settings</span></a>
+          </div>
         </div>
       </aside>
+      <div class="dock {% if assistant_enabled %}has-assistant{% endif %}">
+        <button type="button" class="dock-place" data-feed-menu-toggle aria-controls="feed-menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span class="sr-only">Choose what to show: </span><span data-dock-place>{{ 'Settings' if request.path.startswith('/settings') else {'saved': 'Saved', 'all': 'Everything'}.get(nav_place, 'Menu') if nav_place != 'feed' else (nav.feeds | selectattr('id', 'equalto', nav_feeds[0]|int) | map(attribute='feed_title') | first | default('Menu')) }}</span></button>
+        <a class="dock-search" href="/#search" data-search-open aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></a>
+      </div>
+      <button type="button" class="feed-menu-backdrop" data-feed-menu-close aria-label="Close menu" hidden></button>
+      {% endif %}
 
       <main class="main" id="main-content" tabindex="-1">
         {% block page_header %}{% endblock %}
@@ -64,7 +71,8 @@
     {% include 'components/assistant_panel.html' %}
     <div class="refresh-toast" data-refresh-toast hidden>
       <span class="refresh-toast-message" role="status" aria-live="polite" aria-atomic="true"></span>
-      <button type="button" aria-label="Dismiss notification">×</button>
+      <button type="button" class="refresh-toast-undo" data-toast-undo hidden>Undo</button>
+      <button type="button" data-toast-dismiss aria-label="Dismiss notification">×</button>
     </div>
     <script>
       // Delegate so confirmation also applies to content replaced after refresh.
@@ -80,14 +88,18 @@
       (() => {
         const toast = document.querySelector('[data-refresh-toast]');
         let timer;
-        const dismiss = () => { clearTimeout(timer); toast.hidden = true; };
-        toast.querySelector('button').addEventListener('click', dismiss);
-        window.showRefreshToast = (message, kind = 'success') => {
+        const undo = toast.querySelector('[data-toast-undo]');
+        let undoAction = null;
+        const dismiss = () => { clearTimeout(timer); toast.hidden = true; undoAction = null; };
+        toast.querySelector('[data-toast-dismiss]').addEventListener('click', dismiss);
+        undo.addEventListener('click', () => { const action = undoAction; dismiss(); action?.(); });
+        window.showRefreshToast = (message, kind = 'success', onUndo = null) => {
+          undoAction = onUndo; undo.hidden = !onUndo;
           clearTimeout(timer);
           toast.dataset.kind = kind;
           toast.querySelector('[role="status"]').textContent = message;
           toast.hidden = false;
-          if (kind === 'success') timer = setTimeout(dismiss, 6000);
+          if (kind === 'success') timer = setTimeout(dismiss, onUndo ? 10000 : 6000);
         };
       })();
     </script>
