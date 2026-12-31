@@ -1,10 +1,11 @@
 {% extends 'base.html' %}
-{% block title %}AI and MCP · Nightfeed{% endblock %}
+{% block title %}Assistant · Nightfeed{% endblock %}
+{% block page_header %}<header class="topbar list-header"><a class="list-action back-link" href="/settings" aria-label="Back to settings">← Settings</a><h1>Assistant</h1></header>{% endblock %}
 {% block content %}
 <div class="account-page ai-settings">
   <section class="surface section">
-    <div class="account-page-heading"><h1>AI and MCP</h1><div class="button-row"><a class="btn btn-secondary" href="/settings/ai/audit">Audit history</a><a class="btn btn-secondary" href="/settings">Back to settings</a></div></div>
-    <p>Connect your preferred AI service to create feeds, search your saved content, and get help in chat.</p>
+    <a class="settings-row" href="/settings/ai/audit"><span>Assistant history<small>Requests, actions and cost</small></span></a>
+    <h2>AI connection</h2>
     <p class="meta">Messages and relevant page HTML go to your configured provider. Normal feed refreshes do not use AI. Credentials stay on the server.</p>
     {% if error %}<p class="error-text" role="alert">{{ error }}</p>{% endif %}
     {% if saved %}<p role="status">Settings saved.</p>{% endif %}
@@ -18,8 +19,10 @@
       <div class="field"><label for="ai-model">Model</label><input id="ai-model" name="model" value="{{ config.model or '' }}" placeholder="Model identifier from your provider" required maxlength="200"></div></div>
       {% if config.has_api_key %}<label class="check-option"><input type="checkbox" name="clear_api_key" value="1">Remove saved API key</label>{% endif %}
       <div class="field"><label for="ai-reasoning_effort">Default reasoning effort</label><select id="ai-reasoning_effort" name="reasoning_effort">{% for value,label in efforts.items() %}<option value="{{ value }}" {% if config.get('reasoning_effort','') == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><small>New chats start with this. Change it for one chat from the + menu. Higher effort is slower, costs more, and counts toward the response token limit. Works with the two OpenAI API types; models may not support every level.</small></div>
+      <details class="ai-options"><summary>Limits and streaming</summary><div class="ai-options-body">
       <div class="ai-check-field"><label class="check-option"><input type="checkbox" name="streaming" value="1" {% if config.get('streaming', true) %}checked{% endif %}>Stream replies as they arrive</label><small>Turn this off for endpoints that support tools but do not support streaming.</small></div>
       <div class="settings-fields-two"><div class="field"><label for="ai-timeout">Request timeout (seconds)</label><input id="ai-timeout" name="timeout" type="number" min="10" max="180" value="{{ config.timeout or 45 }}" required></div><div class="field"><label for="ai-max_tokens">Response token limit</label><input id="ai-max_tokens" name="max_tokens" type="number" min="256" max="32000" value="{{ config.max_tokens or 2000 }}" required></div></div>
+      </div></details>
       <details class="ai-options"><summary>Usage and cost estimates</summary><div class="ai-options-body"><p>Token usage is captured when the provider reports it. Enter your model's context limit to show a usage gauge. Prices are optional USD per million tokens; estimates exclude audio and other non-token fees.</p>
         <div class="field"><label for="ai-context_window">Model context window (tokens)</label><input id="ai-context_window" name="context_window" type="number" min="0" max="10000000" value="{{ config.context_window or 0 }}"></div>
         <div class="settings-fields-two">{% for field,label in [('input_price','Input'),('output_price','Output'),('cache_price','Cached input'),('cache_write_price','Cache write')] %}<div class="field"><label for="ai-{{ field }}">{{ label }} USD / million tokens</label><input id="ai-{{ field }}" name="{{ field }}" type="number" min="0" max="100000" step="any" value="{{ config[field] if config.get(field) is not none else '' }}"></div>{% endfor %}</div>
@@ -37,7 +40,7 @@
     {% if config.id %}<form method="post" class="button-row ai-connection-actions"><input type="hidden" name="auth_csrf" value="{{ auth_csrf }}"><input type="hidden" name="provider_id" value="{{ config.id }}"><button class="btn btn-secondary" name="action" value="disable">Disable chat</button><button class="btn btn-danger" name="action" value="delete" data-delete-connection>Delete this connection</button></form>{% endif %}
   </section>
   <section class="surface section">
-    <h2>Connect an external agent with MCP</h2>
+    <h2>Connect an outside app (MCP)</h2>
     <p>MCP works independently of the built-in AI connection. It provides feed setup, previews, edits, internal search and help. It does not open the safe browser.</p>
     <form method="post" class="ai-form"><input type="hidden" name="auth_csrf" value="{{ auth_csrf }}"><input type="hidden" name="action" value="mcp">
       <label class="check-option"><input type="checkbox" name="mcp_enabled" value="1" {% if assistant_config.mcp_enabled %}checked{% endif %}>Enable MCP endpoint</label>
@@ -47,7 +50,7 @@
     </form>
     <p>In your agent, choose <strong>Streamable HTTP</strong> with <strong>OAuth</strong> authentication and automatic client registration. Use:</p><code class="ai-endpoint">{{ assistant_config.mcp_effective_url or request.host_url.rstrip('/') }}/mcp</code>
     <p>Sign in using your Nightfeed password or SSO, then approve the connection. MCP uses your account access through the available tools. API keys are for RSS readers and the existing API.</p>
-    <div class="button-row"><a class="btn btn-secondary" href="{{ url_for('oauth.connections') }}">Connected applications</a></div>
+    <a class="settings-row" href="{{ url_for('oauth.connections') }}"><span>Connected applications</span></a>
     <p class="meta">Your external agent should ask for approval before applying a proposal. Access tokens last 15 minutes and refresh automatically. Connections stay active until revoked or authentication settings change.</p>
   </section>
 </div>

@@ -1,8 +1,9 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{{ 'Set up' if mode == 'setup' else 'Sign in' }} · Nightfeed</title>
 {% if mode == 'redirect' %}<meta http-equiv="refresh" content="0;url={{ redirect_url }}">{% endif %}
 <link rel="icon" href="{{ url_for('static', filename='nightfeed-mark.svg') }}">
+<script src="{{ url_for('static', filename='nightfeed-ui.js') }}"></script>
 <link rel="stylesheet" href="{{ url_for('static', filename='nightfeed-tokens.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='nightfeed-ui.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='nightfeed-auth.css') }}"></head>

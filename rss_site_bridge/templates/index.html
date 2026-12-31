@@ -3,11 +3,10 @@
 {% block title %}Feeds · Nightfeed{% endblock %}
 
 {% block page_header %}
-<header class="topbar">
-  <div class="page-title"><h1>Feeds</h1></div>
-  <div class="topbar-actions">
-    <a class="btn btn-primary" href="/compose">Create feed</a>
-  </div>
+<header class="topbar list-header">
+  <h1>Feeds</h1>
+  {% if profiles %}{% set broken = profiles | selectattr('active') | selectattr('last_status', 'equalto', 'error') | list | length %}<p>{{ profiles|length }} {{ 'feed' if profiles|length == 1 else 'feeds' }}{% if broken %}, {{ broken }} {{ 'needs' if broken == 1 else 'need' }} attention{% endif %}</p>
+  <a class="btn btn-primary" href="/compose">Follow a site</a>{% endif %}
 </header>
 {% endblock %}
 
@@ -38,12 +37,12 @@
         aria-hidden="true"
         style="display:none; position:absolute; inset:0; border-radius:18px; background:var(--nf-overlay); align-items:center; justify-content:center; font-weight:600; letter-spacing:0.01em;"
       >
-        Refreshing...
+        Checking…
       </div>
       <div class="feed-row-heading"><div>
       <div class="meta-row">
         <h3><a class="feed-name-link" href="/profiles/{{ profile.id }}">{{ profile.feed_title }}</a></h3>
-        <span class="status-badge {{ status_class }}" data-status-badge>
+        <span class="status-badge {{ status_class }}" data-status-badge {% if status_class == 'ok' %}hidden{% endif %}>
           <span class="status-icon" data-status-icon>{{ status_icon }}</span>
           <span data-status-label>{{ status_label }}</span>
         </span>
@@ -52,19 +51,19 @@
       </div><button type="button" class="feed-menu-trigger" data-feed-more aria-expanded="false" aria-controls="feed-context-menu" aria-label="More actions for {{ profile.feed_title }}"><span aria-hidden="true" class="ellipsis-icon">⋮</span></button></div>
       <div class="feed-row-meta">
         <span data-item-count>{{ profile.item_count }} items</span>
-        <span>Last refreshed <span data-last-refreshed>{{ profile.last_refreshed_at | human_datetime }}</span></span>
-        <span>Next refresh <span data-next-refresh>{% if profile.active and not profile.cron_expression and not profile.refresh_interval_minutes %}Manual refresh{% else %}{{ profile | next_refresh_datetime }}{% endif %}</span></span>
+        <span>Checked <span data-last-refreshed>{{ profile.last_refreshed_at | human_datetime }}</span></span>
+        <span>Next <span data-next-refresh>{% if profile.active and not profile.cron_expression and not profile.refresh_interval_minutes %}Manual refresh{% else %}{{ profile | next_refresh_datetime }}{% endif %}</span></span>
       </div>
-      <p class="meta" data-feed-availability {% if profile.active %}hidden{% endif %}>The RSS URL is unavailable until this feed is enabled.</p>
+      <p class="meta" data-feed-availability {% if profile.active %}hidden{% endif %}>Its RSS address is off until you enable it.</p>
     </article>
     {% endfor %}
 
   </div>
   {% else %}
   <div class="empty-state">
-    No feeds yet. Start by creating the first source profile.
+    No feeds yet. Follow a site and its new items show up in your list.
     <div style="margin-top:14px;">
-      <a class="btn btn-primary" href="/compose">Create feed</a>
+      <a class="btn btn-primary" href="/compose">Follow a site</a>
     </div>
   </div>
   {% endif %}
@@ -80,7 +79,7 @@
     type="button"
     class="btn btn-secondary"
   >
-    Refresh feed
+    Check now
   </button>
   <button
     id="feed-context-toggle"
@@ -157,6 +156,7 @@
 
       card.querySelector("[data-feed-availability]").hidden = status !== "disabled";
       badge.classList.remove("ok", "error", "idle", "disabled");
+      badge.hidden = status === "ok";
       if (status === "ok") {
         badge.classList.add("ok");
         icon.textContent = "✓";

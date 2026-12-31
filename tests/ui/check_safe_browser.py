@@ -238,7 +238,8 @@ with TemporaryDirectory() as temp, patch.object(Page, 'route', fixture_route), p
                 page.locator('[data-send-submit]').click()
                 expect(page.locator('[data-download-submission]')).to_contain_text('Added to Fixture')
                 assert FixtureDownloader.added == [(MAGNET, 'Movies', True)]
-                page.get_by_role('button', name='Downloads', exact=False).click()
+                page.keyboard.press('Escape')
+                expect(page.locator('[data-browser-download-popover]')).to_be_hidden()
                 click_remote(30, 110)
                 expect(page.locator('.safe-browser-download-name')).to_have_count(1)
                 assert len(FixtureDownloader.added) == 1

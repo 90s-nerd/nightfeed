@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Set up a feed by hand · Nightfeed{% endblock %}
-{% block page_header %}<header class="topbar editor-column"><div class="page-title"><h1>Set up a feed by hand</h1></div><a class="btn btn-secondary" href="/compose">Cancel</a></header>{% endblock %}
+{% block page_header %}<header class="topbar list-header"><a class="list-action back-link" href="/compose" aria-label="Cancel">← Cancel</a><h1>Set up a feed by hand</h1></header>{% endblock %}
 {% block content %}
 <div class="editor-column">
 <form class="surface section feed-editor" action="/profiles" method="post" data-feed-editor="create" data-returned-draft="{{ 'true' if error else 'false' }}" data-initial-preview="{{ 'ready' if preview and not error else 'none' }}"><input type="hidden" name="auth_csrf" value="{{ auth_csrf }}">

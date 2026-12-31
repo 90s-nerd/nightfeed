@@ -974,6 +974,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         return {"navigation": lambda: navigation_summary(Path(app.config["DATABASE_PATH"])), "alerts": current_alerts}
 
     app.add_template_filter(feed_problem, "feed_problem")
+    app.add_template_filter(topic_label, "topic_label")
 
     def current_alerts() -> list[dict[str, Any]]:
         from .assistant import access_from_request

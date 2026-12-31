@@ -7,20 +7,17 @@
 {% block title %}Safe Browser{% if not standalone %} · {{ item.title }}{% endif %} · Nightfeed{% endblock %}
 
 {% block page_header %}
-<header class="topbar">
-  <div class="page-title">
-    <div class="help-heading"><h1>{{ 'Safe Browser' if standalone else 'Isolated browser' }}</h1><details class="ui-hint"><summary aria-label="Help with Safe Browser">?</summary><div class="ui-hint-content">This page runs in a separate browser session. Enter a public website address, then click Go. Addresses without a scheme use HTTPS. Tap an editable website field to reveal the typing controls. If your phone keyboard does not open, tap the revealed typing field. Done hides the controls. Use Enter to submit and Next field to move between fields. Hold a link or right-click it to copy its address. Captured magnets appear in Downloads to review and send. Scroll to move through the page. Remote screenshots do not expose page text to screen readers; Open original provides direct access.</div></details></div>
-    <p>{{ 'Browse a website in an isolated session.' if standalone else item.title }}</p>
-  </div>
+<header class="topbar browser-header">
+  <div class="page-title"><div class="help-heading"><h1{% if not standalone %} title="{{ item.title }}"{% endif %}>{{ 'Safe Browser' if standalone else (item.title | topic_label).name }}</h1><details class="ui-hint"><summary aria-label="Help with Safe Browser">?</summary><div class="ui-hint-content">This page runs in a separate browser session. Enter a public website address, then click Go. Addresses without a scheme use HTTPS. Tap an editable website field to reveal the typing controls. If your phone keyboard does not open, tap the revealed typing field. Done hides the controls. Use Enter to submit and Next field to move between fields. Hold a link or right-click it to copy its address. Captured magnets appear in Downloads to review and send. Scroll to move through the page. Remote screenshots do not expose page text to screen readers; Open original provides direct access.</div></details></div></div>
   <div class="topbar-actions">
-    <a class="btn btn-secondary" {% if not standalone %}href="{{ item.link }}"{% else %}hidden{% endif %} data-browser-original target="_blank" rel="noreferrer">Open original</a>
+    <a class="list-action" {% if not standalone %}href="{{ item.link }}"{% else %}hidden{% endif %} data-browser-original target="_blank" rel="noreferrer">Open original</a>
     {% if safe_session %}
     <form class="inline-form" action="{{ browser_base }}/close" method="post"><input type="hidden" name="auth_csrf" value="{{ auth_csrf }}">
       <input type="hidden" name="return_to" value="{{ return_to }}">
-      <button class="btn btn-primary" type="submit">Close session</button>
+      <button class="list-action" type="submit">Close session</button>
     </form>
     {% else %}
-    <a class="btn btn-primary" href="{{ return_to }}">Go back</a>
+    <a class="list-action" href="{{ return_to }}">Go back</a>
     {% endif %}
   </div>
 </header>
@@ -50,9 +47,9 @@ playwright install chromium</pre>
   </div>
   <div class="safe-browser-toolbar">
     <div class="safe-browser-nav">
-      <button class="btn btn-secondary" type="button" data-browser-action="back" aria-label="Back">←</button>
-      <button class="btn btn-secondary" type="button" data-browser-action="forward" aria-label="Forward">→</button>
-      <button class="btn btn-secondary" type="button" data-browser-action="reload" aria-label="Reload">↻</button>
+      <button class="btn btn-secondary" type="button" data-browser-action="back" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button>
+      <button class="btn btn-secondary" type="button" data-browser-action="forward" aria-label="Forward"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+      <button class="btn btn-secondary" type="button" data-browser-action="reload" aria-label="Reload"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.1-5M19 4v4h-4"/></svg></button>
     </div>
     <form class="safe-browser-address" data-browser-address-form autocomplete="off">
       <input id="safe-browser-url" name="website_url" type="text" inputmode="url" enterkeyhint="go" value="{{ '' if standalone else item.link }}" placeholder="https://example.com" aria-label="Website URL" data-browser-address autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required {% if standalone %}autofocus{% endif %}>
@@ -89,8 +86,8 @@ playwright install chromium</pre>
 
   <div class="safe-browser-status">
     <span data-browser-title>{{ 'Ready to browse' if standalone else 'Loading page…' }}</span>
-    <span><strong data-browser-blocked>0</strong> noisy requests blocked</span>
-    <span><strong data-browser-popups>0</strong> popups stopped</span>
+    <span hidden><strong data-browser-blocked>0</strong> ads and trackers blocked</span>
+    <span hidden><strong data-browser-popups>0</strong> popups stopped</span>
   </div>
 
   <div class="safe-browser-typing" data-browser-typing-tools hidden>
@@ -387,8 +384,8 @@ playwright install chromium</pre>
       browser.querySelector('[data-browser-action="back"]').disabled = !state.can_go_back;
       browser.querySelector('[data-browser-action="forward"]').disabled = !state.can_go_forward;
       if (!typingTools.hidden && document.activeElement !== typing && !inputQueue.length) syncTyping(state.focused_input);
-      blocked.textContent = state.blocked_requests || 0;
-      popups.textContent = state.popup_attempts || 0;
+      blocked.textContent = state.blocked_requests || 0; blocked.parentElement.hidden = !state.blocked_requests;
+      popups.textContent = state.popup_attempts || 0; popups.parentElement.hidden = !state.popup_attempts;
       viewportWidth = Number(state.viewport_width) || viewportWidth;
       viewportHeight = Number(state.viewport_height) || viewportHeight;
       remoteScrollY = Number(state.scroll_y) || 0;

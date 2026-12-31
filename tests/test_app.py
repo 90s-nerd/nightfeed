@@ -2454,7 +2454,7 @@ class AppTestCase(unittest.TestCase):
             with patch("rss_site_bridge.app.create_safe_browser_session", return_value=safe_session):
                 response = client.get(f"/profiles/{profile.id}/items/{item_id}/safe")
 
-            self.assertIn(b'class="safe-link"', detail.data)
+            self.assertIn(f'class="topic-link" href="/profiles/{profile.id}/items/{item_id}/safe'.encode(), detail.data)
             self.assertEqual(200, response.status_code)
             self.assertIn("img-src 'self' data: blob:", response.headers["Content-Security-Policy"])
             self.assertIn(b"Interactive safe browser viewport", response.data)
