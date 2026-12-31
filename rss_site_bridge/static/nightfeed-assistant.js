@@ -293,7 +293,7 @@
         box.append(node('p', config.cron_expression ? `Schedule: ${config.cron_expression} (${config.schedule_timezone})` : config.refresh_interval_minutes ? `Every ${config.refresh_interval_minutes} minutes` : 'Manual refresh only'));
         box.append(node('p', `Include: ${config.filter_rules || 'all titles'} · Exclude: ${config.exclude_filter_rules || 'none'}`));
         box.append(node('p', payload.email_available ? `Email: successful refresh ${config.notify_on_success ? 'on' : 'off'}; failures ${config.notify_on_failure ? config.notify_failure_categories.join(', ') : 'off'}` : 'Email unavailable until SMTP is configured. Failure preferences are saved for later.'));
-        const preview = node('details'); preview.append(node('summary', 'Preview items')); previews(preview, payload.preview.items); box.append(preview);
+        const preview = node('details'); preview.append(node('summary', 'Preview items')); previews(preview, payload.preview.items); preview.open = Boolean(payload.before); box.append(preview);
         const detail = node('details'); detail.append(node('summary', 'Configuration changes'));
         const dl = node('dl');
         for (const [key, value] of Object.entries(config)) {
@@ -317,8 +317,8 @@
         box.append(node('p', payload.impact));
         for (const [key,value] of Object.entries(payload.preferences)) if (JSON.stringify(payload.before[key])!==JSON.stringify(value)) box.append(node('p',`${key.replaceAll('_',' ')}: ${JSON.stringify(payload.before[key])} → ${JSON.stringify(value)}`));
       } else if (data.kind === 'active') {
-        box.append(node('p', `${payload.active ? 'Resume' : 'Pause'} feed #${payload.feed_id}`));
-      } else box.append(node('p', `Refresh feed #${payload.feed_id} now`));
+        box.append(node('p', `${payload.active ? 'Resume' : 'Pause'} ${payload.feed_title ? `“${payload.feed_title}”` : `feed #${payload.feed_id}`}?`));
+      } else box.append(node('p', `Refresh ${payload.feed_title ? `“${payload.feed_title}”` : `feed #${payload.feed_id}`} now?`));
       const button = node('button', '✓ Approve', 'assistant-decision assistant-approve'); button.type = 'button'; button.dataset.applyDraft = data.draft_id;
       const deny = node('button', '✕ Deny', 'assistant-decision assistant-deny'); deny.type = 'button'; deny.dataset.applyDraft = data.draft_id;
       button.disabled = busy;

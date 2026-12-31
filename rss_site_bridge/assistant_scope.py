@@ -1,12 +1,14 @@
 """Exact read shortcuts and context for a single, scoped answering agent."""
 import re
 
+from .assistant_context import acknowledgement, recent_changes
+
 
 REDIRECT = 'I help with Nightfeed feeds, saved content, notifications, tasks, and settings. For that topic, I can search your stored Nightfeed content or help set up a watch.'
 CLARIFY = 'What would you like to do in Nightfeed? I can help find items, manage feeds, or set up a topic alert.'
 # Scope is an instruction to the answering model, not a second semantic gate.
 # Services independently enforce identity, permissions, validation and approvals.
-POLICY_VERSION = 'nightfeed-agent-v2.1'
+POLICY_VERSION = 'nightfeed-agent-v3'
 INSTRUCTIONS = """
 Resolve scope and intent in the same pass as answering or selecting tools. Use the
 full conversation and structured Nightfeed context below, not keyword presence.
@@ -31,6 +33,11 @@ workflow: inspect/preview the source, settle preferences and prepare a real
 proposal. They do not mean an expired proposal exists, or that changes are saved.
 If an earlier reply wrongly reported no active proposal after setup consent,
 recover the original setup request from history and continue it.
+applied_changes lists proposals already decided here, with exact old and new
+values. "Same as the last one" means applying the relevant changes from it,
+including source_url, to the feed under discussion: read that feed and propose.
+A number or name answering a list you just gave selects that entry; continue the
+original request for it without asking again.
 Answers to pending setup questions (movie, Tamil, all feeds, push and email,
 once, 30 days) continue that setup. Ask one specific missing-detail question
 with easy options when needed. If 'show' has no established referent, ask what
@@ -54,6 +61,7 @@ def model_context(history, page, routing=None):
     route=routing or assess(history)
     return dict(policy_version=POLICY_VERSION, page=page,
                 pending_followup=pending_followup(history),
+                applied_changes=recent_changes(history),
                 continuation=continuation_context(history),
                 local_hint={key:route[key] for key in ('reason','candidate_intent') if key in route})
 
@@ -140,8 +148,11 @@ def pending_followup(history):
                 and not m.get('_card_only')),None)
     if not found: return None
     index,question=found
+    # An approved, declined or presented proposal settles the question before it.
+    if any(m.get('_outcome') or m.get('_proposal_ids') or any(card.get('kind') in ('draft','result') for card in m.get('_cards',[])) for m in recent[index+1:]): return None
     if question['content'] in (REDIRECT,CLARIFY) or '?' not in question['content']: return None
-    request=next((m.get('content','') for m in reversed(recent[:index]) if m['role']=='user'),'')
+    asked=[m.get('content','') for m in recent[:index] if m['role']=='user']
+    request=next((text for text in reversed(asked) if not acknowledgement(text)),asked[-1] if asked else '')
     return dict(request=request[:800],question=question['content'][:1200])
 
 

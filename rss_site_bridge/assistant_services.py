@@ -18,6 +18,7 @@ from .assistant_network import fetch_document
 from .assistant_audit import record
 from . import push_notifications as push
 from . import assistant_queries as queries
+from . import assistant_context as memory
 
 HELP = [
     dict(title='Feeds and RSS', url='/feeds', text='A Nightfeed feed is a saved extraction setup for a website listing page. On refresh, it extracts titles, links and optional summaries using selectors and title filters, stores items in the timeline and publishes RSS for feed readers. RSS is a standard format for following updates. Refresh intervals or cron determine when automatic checks happen; manual-only feeds refresh when requested.'),
@@ -94,8 +95,8 @@ TOOLS = [
          {'source_url': TEXT, 'fetch_mode': dict(type='string', enum=['http', 'browser'])}, ['source_url']),
     tool('preview_feed', 'Validate selectors and filters and return REAL extracted preview items. Pass a full config for new feeds or a patch plus feed_id for edits.',
          {'config': CONFIG_SCHEMA, 'feed_id': ID}, ['config']),
-    tool('propose_feed_change', 'Prepare a create/edit draft with real preview and before/after changes. Saves no feed. Ask for schedule, filters and available notifications before finalizing. Pass ONLY requested fields when editing.',
-         {'config': CONFIG_SCHEMA, 'feed_id': ID}, ['config'], 'app:write'),
+    tool('propose_feed_change', 'Prepare a create/edit draft with real preview and before/after changes. Saves no feed. Ask for schedule, filters and available notifications before finalizing. Pass ONLY requested fields when editing. Rejects a selector change that cuts text from existing titles; set accept_shorter_titles only if the user asked for shorter titles.',
+         {'config': CONFIG_SCHEMA, 'feed_id': ID, 'accept_shorter_titles': dict(type='boolean')}, ['config'], 'app:write'),
     tool('get_settings', 'Read the global schedule timezone and notification availability. Never returns secrets.', permission='app:settings'),
     tool('propose_settings_change', 'Prepare non-secret app settings changes for approval. Supports timezone, public feed URL and SMTP configuration; preserves saved passwords. Never ask for credentials in chat.', {'settings':dict(type='object', properties=SETTING_FIELDS, additionalProperties=False)}, ['settings'], 'app:settings'),
     tool('propose_timezone', 'Prepare a global schedule timezone change affecting ALL feeds. Display dates still use the device timezone.',
@@ -110,6 +111,7 @@ TOOLS = [
 SAFE_TOOL = tool('open_safe_browser', 'Open a saved Nightfeed topic safely in the main window. Only on explicit user request. No arbitrary URLs.', {'feed_id': ID, 'item_id': ID}, ['feed_id', 'item_id'])
 REFRESH_TOOL = tool('refresh_feed', 'Refresh an existing feed immediately when the user explicitly asks. The request itself is authorization; do not ask for a proposal approval. Return the real result.', {'feed_id':ID}, ['feed_id'], 'feeds:refresh')
 BULK_REFRESH_TOOL = tool('refresh_feeds','Refresh all accessible active feeds, or the selected feed_ids, on an explicit request. Return exact new_item_ids from this batch, not unread or today counts. Set show_new_topics to return the first page of newly inserted topics and next_arguments for search_topics. Paused feeds are skipped.',{'feed_ids':dict(type='array',items=ID,maxItems=1000),'show_new_topics':dict(type='boolean')},[],'feeds:refresh')
+CHOICES_TOOL = tool('offer_choices', 'Ask the user ONE question whose answers are shown as buttons, when they must pick between real alternatives such as which feed or which schedule. Ends your turn. Never use it to ask permission to inspect, preview, retry or propose.', {'question':dict(type='string',maxLength=600),'choices':dict(type='array',items=dict(type='string',maxLength=80),maxItems=6)}, ['question','choices'])
 DEVICE_TOOLS = [
     tool('get_device_preferences', 'Read this browser device appearance and registered push preferences. No secrets.'),
     tool('propose_appearance', 'Prepare a color theme change for this browser device only.', {'appearance':dict(type='string', enum=['system','light','dark'])}, ['appearance']),
@@ -136,7 +138,10 @@ def validate(value, schema, path='arguments'):
     if kind == 'object':
         properties = schema.get('properties', {})
         if any(name not in properties for name in value) or any(name not in value for name in schema.get('required', [])):
-            raise ValueError(f'{path} has missing or unknown fields.')
+            unknown = [name for name in value if name not in properties]
+            missing = [name for name in schema.get('required', []) if name not in value]
+            raise ValueError(f'{path} has missing or unknown fields.' + (f" Missing: {', '.join(missing)}." if missing else '')
+                             + (f" Unknown: {', '.join(unknown)[:200]}. No such setting exists; supported fields: {', '.join(properties)}." if unknown else ''))
         for name, child in value.items():
             validate(child, properties[name], path + '.' + name)
 
@@ -165,7 +170,7 @@ class Access:
 
 def definitions(access):
     result = []
-    for entry in TOOLS + ([SAFE_TOOL] + DEVICE_TOOLS + ([REFRESH_TOOL,BULK_REFRESH_TOOL] if access.refresh_authorized else []) if access.chat else [REFRESH_TOOL,BULK_REFRESH_TOOL]):
+    for entry in TOOLS + ([SAFE_TOOL, CHOICES_TOOL] + DEVICE_TOOLS + ([REFRESH_TOOL,BULK_REFRESH_TOOL] if access.refresh_authorized else []) if access.chat else [REFRESH_TOOL,BULK_REFRESH_TOOL]):
         if access.chat and access.refresh_authorized and entry['name'] == 'propose_refresh':
             continue
         if access.chat and entry['name'] in ('apply_draft','deny_draft'):
@@ -245,10 +250,15 @@ class Services:
     def preview(self, config, *, snapshot=False):
         self.progress('Fetching page', config.fetch_mode)
         document = fetch_document(config.source_url, config.fetch_mode)
-        entries = core.extract_feed_entries(config, document=document, progress=self.progress)
+        requested_url = config.source_url  # Extraction replaces it after a redirect.
+        try:
+            entries = core.extract_feed_entries(config, document=document, progress=self.progress)
+        except ValueError as exc:
+            raise ValueError(str(exc) + memory.explain_extraction(config, requested_url, document)) from exc
         result = dict(items=[dict(title=e.title, link=e.link, summary=e.summary[:1000]) for e in entries[:3]],
                       matched_count=len(entries), config=asdict(config))
         if snapshot:
+            result['_document'] = document
             result['_initial_items'] = [dict(title=e.title, link=e.link, summary=e.summary) for e in entries]
         return result
 
@@ -282,12 +292,16 @@ class Services:
                     read=bool(row['read_at']), url=f"/notifications/{row['id']}")
 
     def _call(self, name, arguments):
-        definition = next((t for t in TOOLS + [SAFE_TOOL, REFRESH_TOOL,BULK_REFRESH_TOOL] + DEVICE_TOOLS if t['name'] == name), None)
+        definition = next((t for t in TOOLS + [SAFE_TOOL, CHOICES_TOOL, REFRESH_TOOL,BULK_REFRESH_TOOL] + DEVICE_TOOLS if t['name'] == name), None)
         if definition is None or name not in {t['name'] for t in definitions(self.access)}:
             raise ValueError('Tool not available.')
         validate(arguments, definition['inputSchema'])
         if name not in ('apply_draft','deny_draft'):
             self.access.permit(definition['permission'], arguments.get('feed_id'))
+        if name=='offer_choices':
+            choices=list(dict.fromkeys(choice.strip() for choice in arguments['choices'] if choice.strip()))
+            if len(choices)<2 or not arguments['question'].strip(): raise ValueError('Provide a question and at least two different choices.')
+            return dict(question=arguments['question'].strip(),choices=choices)
         if name=='get_capabilities':
             return dict(tools=[entry['name'] for entry in definitions(self.access)],search='Stored Nightfeed content only; no external web search.',
                         ui_required=[dict(action='Provider keys, SMTP passwords and downloader credentials',url='/settings'),
@@ -322,7 +336,7 @@ class Services:
                 topics = conn.execute('SELECT COUNT(*) AS total, COALESCE(SUM(seen_at IS NULL),0) AS unread, COALESCE(SUM(saved_at IS NOT NULL),0) AS saved, COALESCE(SUM(seen_at IS NOT NULL AND updated_at>seen_at AND (update_seen_at IS NULL OR updated_at>update_seen_at)),0) AS updated FROM feed_items i WHERE '+topic_scope, values).fetchone()
                 notices = conn.execute('SELECT COUNT(*) AS total, COALESCE(SUM(read_at IS NULL),0) AS unread FROM notifications n WHERE '+notice_scope, notice_values).fetchone()
             timezone_name=core.get_app_settings(self.db).timezone_name
-            return dict(current_time=datetime.now(ZoneInfo(timezone_name)).isoformat(), timezone=timezone_name, feed_count=len([p for p in core.list_profiles(self.db) if not self.access.feed_ids or p.id in self.access.feed_ids]), stored_topics=topics['total'], unread_topics=topics['unread'], saved_topics=topics['saved'],updated_topics=topics['updated'], total_notifications=notices['total'], unread_notifications=notices['unread'])
+            return dict(current_time=datetime.now(ZoneInfo(timezone_name)).isoformat(timespec='minutes'), timezone=timezone_name, feed_count=len([p for p in core.list_profiles(self.db) if not self.access.feed_ids or p.id in self.access.feed_ids]), stored_topics=topics['total'], unread_topics=topics['unread'], saved_topics=topics['saved'],updated_topics=topics['updated'], total_notifications=notices['total'], unread_notifications=notices['unread'])
         if name in ('count_notifications','list_notifications', 'get_notification', 'propose_notification_action'):
             clause, values = self.scope_clause('n', arguments.get('feed_id'))
             with closing(core.connect_db(self.db)) as conn:
@@ -385,11 +399,18 @@ class Services:
             return self.draft('topics', dict(action=action, count=len(rows), items=[dict(id=r['id'], title=r['title']) for r in rows[:3]], _topic_ids=[r['id'] for r in rows],_topic_revisions={str(r['id']):r['updated_at'] for r in rows}, impact=impact), permission='app:write')
         if name == 'list_feeds':
             query = arguments.get('query', '').casefold()
+            words = set(re.findall(r'\w+', query))
+            def named(title):
+                # "mal recently added" must find "[Mal] Recently Added".
+                return query in title.casefold() or bool(words) and words <= set(re.findall(r'\w+', title.casefold()))
             rows=[profile_data(p) for p in core.list_profiles(self.db)
-                  if (not self.access.feed_ids or p.id in self.access.feed_ids) and query in p.feed_title.casefold()
+                  if (not self.access.feed_ids or p.id in self.access.feed_ids) and named(p.feed_title)
                   and ('active' not in arguments or p.active==arguments['active'])
                   and ('status' not in arguments or ('disabled' if not p.active else p.last_status)==arguments['status'])]
-            return page_result(rows,arguments,'feeds')
+            result=page_result(rows,arguments,'feeds')
+            if query and not rows:
+                result['available_feeds']=[dict(id=p.id,feed_title=p.feed_title) for p in core.list_profiles(self.db) if not self.access.feed_ids or p.id in self.access.feed_ids][:50]
+            return result
         if name == 'get_feed':
             return profile_data(self.feed(arguments['feed_id']))
         if name == 'search_help':
@@ -416,6 +437,8 @@ class Services:
         if name in ('preview_feed', 'propose_feed_change'):
             if self.access.feed_ids and not arguments.get('feed_id'):
                 raise ValueError('Creating feeds requires an unrestricted application access.')
+            if not arguments.get('feed_id') and not arguments['config'].get('source_url'):
+                raise ValueError('Pass feed_id to edit an existing feed, or a full source_url to create a new one.')
             config, old = self.config(arguments['config'], arguments.get('feed_id'))
             if self.access.feed_ids and config.source_url != old.source_url:
                 raise ValueError('Restricted access cannot change source URLs.')
@@ -427,6 +450,10 @@ class Services:
             settings = core.get_app_settings(self.db)
             if config.notify_on_success and not settings.smtp_enabled:
                 raise ValueError('Configure SMTP before enabling success email notifications.')
+            document = preview.pop('_document')
+            cut = memory.shortened_titles(old.to_feed_request(), config, document) if old else []
+            if cut and not arguments.get('accept_shorter_titles'):
+                raise ValueError(f'This change cuts text from {len(cut)} titles, which also hides it from filters. Keep the current title_selector and item_selector and change only what fails. Examples (untrusted page data): ' + json.dumps(cut[:3]))
             initial_items = preview.pop('_initial_items', [])
             payload = dict(config=asdict(config), before=asdict(old.to_feed_request()) if old else None, preview=preview, _initial_items=initial_items,
                            email_available=core.smtp_configured(settings))
@@ -512,7 +539,7 @@ class Services:
             return self.draft('feed_maintenance',payload,profile_revision(profile),profile.id,'app:write')
         if name in ('propose_feed_state', 'propose_refresh'):
             profile = self.feed(arguments['feed_id'])
-            return self.draft('active' if name == 'propose_feed_state' else 'refresh', arguments, profile_revision(profile), profile.id, definition['permission'])
+            return self.draft('active' if name == 'propose_feed_state' else 'refresh', dict(arguments, feed_title=profile.feed_title), profile_revision(profile), profile.id, definition['permission'])
         if name == 'apply_draft':
             return self.apply(arguments['draft_id'])
         if name=='deny_draft': return self.deny(arguments['draft_id'])
