@@ -60,7 +60,7 @@ with TemporaryDirectory() as temp:
                 with patch('rss_site_bridge.app.extract_feed_entries', return_value=[FeedEntry('Changed topic', 'https://example.com/29', 'New summary', datetime.now(timezone.utc))]):
                     refresh_profile(db, profile.id)
                 page.goto(origin + '?saved_only=1')
-                expect(page.locator('.topic-updated')).to_have_text('Updated')
+                expect(page.locator('.topic-updated')).to_have_text('UPDATED')
                 expect(page.locator('.topic-new')).to_have_count(0)
                 page.get_by_text('What changed', exact=True).click()
                 expect(page.locator('.topic-changes')).to_contain_text('Topic 29')

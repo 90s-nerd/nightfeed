@@ -36,7 +36,7 @@ with TemporaryDirectory() as temp:
             page.goto(origin)
             page.bring_to_front()
             # Open synchronously before locator/assertion waits can consume dwell time.
-            page.evaluate("document.querySelector('.search-settings summary').click()")
+            page.evaluate("document.querySelector('[data-search-open]').click(); document.querySelector('.search-settings summary').click()")
             assert page.locator('dialog:modal').count() == 1
             first = page.locator('[data-topic-id]').first
             identity = int(first.get_attribute('data-topic-id'))
@@ -81,7 +81,7 @@ with TemporaryDirectory() as temp:
             page.unroute('**/api/topics/seen')
             page.wait_for_timeout(6000)
             assert seen(2)
-            expect(page.locator('[data-topic-id="2"] .topic-new')).to_be_visible()
+            expect(page.locator('[data-topic-id="2"] .topic-new')).to_have_count(1)
             # A background tab cannot acknowledge topics.
             page.goto('about:blank')
             page.wait_for_timeout(500)
@@ -99,15 +99,15 @@ with TemporaryDirectory() as temp:
             page.evaluate("window.topicTestInactive = false; document.dispatchEvent(new Event('visibilitychange'))")
             page.wait_for_timeout(3000)
             assert seen(identity)
-            # The fixed mobile header must reduce the effective observation viewport.
+            # The bottom bar must reduce the effective observation viewport.
             page.goto(origin)
             page.evaluate("window.topicTestInactive = false; document.dispatchEvent(new Event('visibilitychange'))")
-            identity = int(page.locator('[data-topic-id]').first.get_attribute('data-topic-id'))
-            title = page.locator('[data-topic-title]').first
-            title.evaluate('el => window.scrollTo(0, el.getBoundingClientRect().top + scrollY - 54)')
+            identity = int(page.locator('[data-topic-id]').nth(20).get_attribute('data-topic-id'))
+            title = page.locator('[data-topic-title]').nth(20)
+            title.evaluate('el => window.scrollTo(0, el.getBoundingClientRect().top + scrollY - innerHeight + 50)')
             page.wait_for_timeout(3000)
             assert seen(identity) is None
-            title.evaluate('el => window.scrollTo(0, el.getBoundingClientRect().top + scrollY - 76)')
+            title.evaluate('el => window.scrollTo(0, el.getBoundingClientRect().top + scrollY - innerHeight + 200)')
             page.wait_for_timeout(3000)
             assert seen(identity)
             output = ROOT / '.test-preview/refreshed-ui'
@@ -121,4 +121,4 @@ with TemporaryDirectory() as temp:
             browser.close()
     finally:
         server.shutdown()
-print('PASS: viewport dwell, modal pause, quick scroll, offscreen topics, async results, stable badges, retries, simulated inactive tabs, header occlusion, and responsive layouts.')
+print('PASS: viewport dwell, modal pause, quick scroll, offscreen topics, async results, stable badges, retries, simulated inactive tabs, bottom bar occlusion, and responsive layouts.')

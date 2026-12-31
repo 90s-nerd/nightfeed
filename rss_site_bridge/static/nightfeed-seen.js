@@ -85,7 +85,7 @@
     });
   }
   document.addEventListener('click', event => {
-    const link = event.target.closest('[data-topic-id] .topic-link, [data-topic-id] .safe-link');
+    const link = event.target.closest('[data-topic-id] .topic-link, [data-topic-id] .topic-original, [data-topic-id] .safe-link');
     if (link && !event.defaultPrevented) {
       const topic = link.closest('[data-topic-id]');
       qualify(Number(topic.dataset.topicId), topic.dataset.topicRevision || ''); flush();

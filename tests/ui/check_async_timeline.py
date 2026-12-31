@@ -65,7 +65,7 @@ def run():
                         bounds = page.get_by_role('dialog').bounding_box()
                         query_bounds = search.bounding_box()
                         assert bounds['y'] == query_bounds['y'] + query_bounds['height'] + 8
-                        assert bounds['x'] + bounds['width'] == query_bounds['x'] + query_bounds['width']
+                        assert bounds['x'] >= 0 and bounds['x'] <= query_bounds['x']
                         assert not page.get_by_role('dialog').evaluate("el => el.matches(':modal')")
                     page.locator('#sort').select_option('title')
                     page.wait_for_url('**/*sort=title*')

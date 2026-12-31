@@ -46,11 +46,11 @@
 .feed-problem p { flex: 1; min-width: 0; margin: 0; font-size: 15px; line-height: 21px; overflow-wrap: anywhere; }
 .feed-problem span { color: var(--nf-secondary); }
 .feed-problem .btn { flex: none; border-radius: 999px; padding-inline: 20px; }
-.topic-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 44px; column-gap: 4px; padding: 15px 0; }
+.topic-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 44px 44px; padding: 15px 0; }
 .topic-row:last-child { border-bottom: 1px solid var(--nf-border); }
 .topic-row > * { grid-column: 1; }
 .topic-row .topic-heading { display: block; margin: 0; }
-.topic-row .topic-heading h3[data-topic-title] { display: block; font-size: 17px; line-height: 23px; font-weight: 600; }
+.topic-row .topic-heading h3[data-topic-title] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: 17px; line-height: 23px; font-weight: 600; }
 .topic-row .topic-link { display: inline; color: var(--nf-secondary); text-decoration: none; }
 .topic-row:has(.topic-new) .topic-link { color: var(--nf-text); }
 .topic-row .topic-link:hover { color: var(--nf-primary); }
@@ -58,14 +58,14 @@
 .topic-row .topic-link:focus-visible { outline: none; }
 .topic-row .topic-link:focus-visible::after { outline: 2px solid var(--nf-focus); outline-offset: -2px; }
 .topic-row .topic-title { display: inline; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
-.topic-row .topic-new { display: inline-block; width: 8px; height: 8px; margin: 0 8px 2px 0; padding: 0; border-radius: 50%; background: var(--nf-primary); }
-/* The "new" group already says so. */
-.topic-list-new .topic-row .topic-new { width: 0; margin: 0; }
+.topic-row .topic-new, .topic-row .topic-updated { margin: 0 4px 3px 0; }
 .topic-meta { margin: 4px 0 0; font-size: 14px; line-height: 20px; color: var(--nf-secondary); overflow-wrap: anywhere; }
 .topic-row .topic-time { font-size: inherit; line-height: inherit; }
-.topic-row .topic-updated { display: inline; padding: 0; font-size: inherit; line-height: inherit; font-weight: 500; background: none; color: var(--nf-primary); }
-.topic-row .topic-save { position: relative; z-index: 1; grid-column: 2; grid-row: 1 / span 2; align-self: center; justify-content: center; width: 44px; margin-left: 12px; padding: 0; }
-.topic-row .topic-save svg { width: 20px; height: 20px; }
+.topic-row .topic-original, .topic-row .topic-save { position: relative; z-index: 1; grid-row: 1 / span 2; align-self: center; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0; padding: 0; }
+.topic-row .topic-original { grid-column: 2; margin-left: 8px; border-radius: 8px; color: var(--nf-secondary); }
+.topic-row .topic-original:hover { color: var(--nf-text); }
+.topic-row .topic-save { grid-column: 3; margin-left: 8px; }
+.topic-row .topic-original svg, .topic-row .topic-save svg { width: 20px; height: 20px; }
 .topic-row .topic-action-status, .topic-row .topic-changes { position: relative; z-index: 1; }
 .topic-summary { margin: 6px 0 0; font-size: 15px; line-height: 22px; color: var(--nf-secondary); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 .caught-up { display: flex; align-items: center; gap: 14px; padding: 28px 0 24px; }
