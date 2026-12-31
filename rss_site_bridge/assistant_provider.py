@@ -43,7 +43,7 @@ def request_provider(config, path, on_delta=None, **kwargs):
             client.trust_env = False
             with client.post(config['base_url'] + path, headers=headers, timeout=(10, config['timeout']),
                              allow_redirects=False, stream=True, **kwargs) as response:
-                if response.status_code == 400 and config.get('reasoning_effort') and supports_effort(config):
+                if response.status_code == 400 and config.get('reasoning_effort') and path in ('/responses', '/chat/completions'):
                     raise ValueError(f"AI provider returned HTTP 400. This model may not support {EFFORTS[config['reasoning_effort']]} reasoning. Choose another reasoning effort, or check the endpoint and model.")
                 if not 200 <= response.status_code < 300:
                     raise ValueError(f'AI provider returned HTTP {response.status_code}. Check endpoint, model and credentials.')

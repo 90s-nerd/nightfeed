@@ -45,6 +45,13 @@ class EffortTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'lower reasoning effort'):
             self.sent(dict(status='incomplete', output=[dict(type='reasoning')]), reasoning_effort='high')
 
+    def test_rejected_effort_is_named_but_not_for_voice(self):
+        config = dict(BASE, reasoning_effort='xhigh')
+        with patch.object(provider.requests.Session, 'post') as post:
+            post.return_value.__enter__.return_value.status_code = 400
+            with self.assertRaisesRegex(ValueError, 'may not support Extra high reasoning'): provider.request_provider(config, '/responses', json={})
+            with self.assertRaisesRegex(ValueError, 'Check endpoint, model and credentials'): provider.request_provider(config, '/audio/transcriptions')
+
     def test_new_chats_start_with_the_default_and_keep_their_own_choice(self):
         self.activate(); self.set_default('low')
         create = lambda **body: self.client.post('/api/assistant/conversations', json=body).json['id']
