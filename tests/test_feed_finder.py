@@ -1,3 +1,4 @@
+import time
 import unittest
 from unittest.mock import patch
 from bs4 import BeautifulSoup
@@ -88,10 +89,33 @@ class FeedFinderTests(unittest.TestCase):
         self.assertLessEqual(len(calls), 20)
 
     def test_the_time_limit_returns_the_best_so_far(self):
-        clock = iter([0, 0, 0] + [feed_finder.TIME_LIMIT + 1] * 1000)
+        clock = iter([0] * 203 + [feed_finder.TIME_LIMIT + 1] * 1000)
         with patch.object(feed_finder.time, 'monotonic', side_effect=lambda: next(clock)):
             found = find_lists(self.big_page(50), FeedRequest('', 'https://site.example/list', '', '', '', '', 25, 0, 'http'), extract_feed_entries)
         self.assertEqual(['Item number 0 of many'], [item.entries[0].title for item in found])
+
+    def test_scripts_styles_and_drawings_are_dropped(self):
+        strip = feed_finder.without_scripts
+        self.assertEqual('a b c', strip('a<script>x < 1; "<svg>"</script> b<SVG viewBox="0"><style>q</style><path/></svg > c'))
+        self.assertEqual('<svgx>a</svgx><b>', strip('<svgx>a</svgx><b>'))
+        self.assertEqual('a<svg>b<svg>c', strip('a<svg>b<svg>c'))
+        self.assertEqual('a', strip('a<script>b</script '))
+
+    def test_broken_markup_is_handled_in_one_pass(self):
+        for piece in ('<svg>', '<script>', '<style>', '<svg ', '</svg', '<svg></script>', '<script></svg ', '</script '):
+            with self.subTest(piece=piece):
+                page = piece * (2_000_000 // len(piece))
+                started = time.process_time()
+                feed_finder.without_scripts(page)
+                self.assertLess(time.process_time() - started, 3)
+
+    def test_a_page_of_unclosed_tags_finishes_quickly(self):
+        for piece in ('<svg>', '<script>', '<a href="/x/1">', '<div class="a"><a href="/x/1">t'):
+            with self.subTest(piece=piece):
+                document = FetchedDocument(piece * (200_000 // len(piece)), 'https://site.example/list')
+                started = time.process_time()
+                self.assertEqual([], find_lists(document, FeedRequest('', 'https://site.example/list', '', '', '', '', 25, 0, 'http'), extract_feed_entries))
+                self.assertLess(time.process_time() - started, 5)
 
     def test_a_long_menu_does_not_hide_the_items(self):
         menu = '<div class="menu">' + ''.join(f'<a class="choice" href="/list/lang-{i}">Language {i}</a>' for i in range(700)) + '</div>'

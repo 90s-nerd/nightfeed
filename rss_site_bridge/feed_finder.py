@@ -19,6 +19,7 @@ MAX_GROUP = 120  # The start of a long list says enough about the rest.
 MAX_GROUPS = 20
 MAX_ENTRIES = 100  # The most one extraction returns.
 MAX_MARKUP = 1_200_000
+MAX_DEPTH = 300  # Thousands of unclosed tags nest inside each other, and every step up or down then costs too much.
 TIME_LIMIT = 8.0
 SKIP = ("nav", "header", "footer", "aside", "form", "script", "style", "noscript", "template")
 NAME = re.compile(r"[A-Za-z][A-Za-z_-]*[A-Za-z]")
@@ -26,6 +27,7 @@ SEGMENT = re.compile(r"[A-Za-z][A-Za-z_-]{1,40}")
 SIDE_PAGES = {"tag", "tags", "category", "categories", "author", "authors", "user", "users", "profile", "member", "members", "login", "register", "page", "search"}
 WEAK_TITLE = re.compile(r"(read|learn|see|view|show) more|more|details|download|link|comments?|\d+( comments?)?|reply|open", re.IGNORECASE)
 
+BULKY_TAG = re.compile(r"<(/?)(script|style|svg)(?=[\s/>])", re.IGNORECASE)
 NUMBERS = re.compile(r"[\d.,\s]+[kKmM]?")
 
 
@@ -34,6 +36,35 @@ class FoundList:
     config: Any
     entries: list[Any]
     score: float
+
+
+def without_scripts(html: str) -> str:
+    """Drop script, style and svg blocks in one pass, so broken markup can't make the work grow with its square."""
+    tags = list(BULKY_TAG.finditer(html))
+    last_close = {tag[2].lower(): tag.start() for tag in tags if tag[1]}
+    kept, position, inside = [], 0, ""
+    for tag in tags:
+        name = tag[2].lower()
+        if not inside:
+            # A block that never closes is left alone.
+            if not tag[1] and last_close.get(name, -1) > tag.start():
+                kept.append(html[position:tag.start()])
+                inside = name
+        elif tag[1] and name == inside:
+            end = html.find(">", tag.end())
+            if end < 0:
+                return "".join(kept)
+            position, inside = end + 1, ""
+    return "".join(kept) + html[position:]
+
+
+def too_deep(soup: Any) -> bool:
+    depth = {id(soup): 0}
+    for tag in soup.find_all(True):
+        level = depth[id(tag)] = depth[id(tag.parent)] + 1
+        if level > MAX_DEPTH:
+            return True
+    return False
 
 
 def text_of(node: Any) -> str:
@@ -116,14 +147,16 @@ def find_lists(document: Any, base: Any, extract: Any) -> list[FoundList]:
     deadline = time.monotonic() + TIME_LIMIT
     from bs4 import BeautifulSoup
 
-    soup = BeautifulSoup(re.sub(r"(?is)<(script|style|svg)\b.*?</\1\s*>", "", document.html)[:MAX_MARKUP], "html.parser")
+    soup = BeautifulSoup(without_scripts(document.html)[:MAX_MARKUP], "html.parser")
+    if too_deep(soup):
+        return []
     source = urlparse(document.final_url)
     base = replace(base, source_url=document.final_url, feed_title=base.feed_title or page_name(soup, document.final_url))
     here = document.final_url.split("#")[0].rstrip("/")
     links = []
     texts: dict[int, str] = {}
     for link in soup.find_all("a", href=True):
-        if len(links) == MAX_LINKS:
+        if len(links) == MAX_LINKS or time.monotonic() > deadline:
             break
         try:
             address = urljoin(document.final_url, str(link["href"]).strip()).split("#")[0]
