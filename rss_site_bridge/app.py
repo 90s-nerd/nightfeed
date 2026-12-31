@@ -2436,7 +2436,9 @@ def extract_feed_entries(
     *,
     progress: Callable[[str, str], None] | None = None,
     document: FetchedDocument | None = None,
+    soup: Any = None,
 ) -> list[FeedEntry]:
+    """Read the items on a page. Pass ``soup`` with ``document`` to reuse a page that is already parsed."""
     try:
         from bs4 import BeautifulSoup
     except ModuleNotFoundError as exc:
@@ -2461,7 +2463,8 @@ def extract_feed_entries(
     else:
         html = fetched_document
     emit_progress(progress, "Analyzing document", "Parsing the returned HTML.")
-    soup = BeautifulSoup(html, "html.parser")
+    if soup is None:
+        soup = BeautifulSoup(html, "html.parser")
     emit_progress(progress, "Matching selectors", "Locating item nodes from the page.")
     nodes = soup.select(config.item_selector)
     if not nodes:

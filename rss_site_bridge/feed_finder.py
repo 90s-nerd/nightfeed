@@ -9,12 +9,17 @@ from collections import Counter
 from dataclasses import dataclass, replace
 import re
 from statistics import median
+import time
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
 MAX_LISTS = 3
 MAX_LINKS = 3000
+MAX_GROUP = 120  # The start of a long list says enough about the rest.
 MAX_GROUPS = 20
+MAX_ENTRIES = 100  # The most one extraction returns.
+MAX_MARKUP = 1_200_000
+TIME_LIMIT = 8.0
 SKIP = ("nav", "header", "footer", "aside", "form", "script", "style", "noscript", "template")
 NAME = re.compile(r"[A-Za-z][A-Za-z_-]*[A-Za-z]")
 SEGMENT = re.compile(r"[A-Za-z][A-Za-z_-]{1,40}")
@@ -50,25 +55,31 @@ def simple_selector(nodes: list[Any]) -> str:
     return nodes[0].name + "".join(f".{name}" for name in classes(nodes[0]) if name in shared)
 
 
-def item_for(link: Any, address: str, grouped: dict[int, str]) -> Any:
-    """Climb to the largest block that still holds only this one address from the list."""
-    item = link
-    for parent in link.parents:
-        if parent.name in {"body", "main", "html", "[document]", "table", "tbody", "ul", "ol"}:
-            break
-        if any(grouped.get(id(other), address) != address for other in parent.find_all("a")):
-            break
-        item = parent
-    return item
+def items_for(group: list[tuple[Any, str]]) -> list[Any]:
+    """Climb from each link to the largest block that still holds only its own address from the list."""
+    held: dict[int, set[str]] = {}
+    for link, address in group:
+        for parent in link.parents:
+            held.setdefault(id(parent), set()).add(address)
+    items = {}
+    for link, _ in group:
+        item = link
+        for parent in link.parents:
+            if parent.name in {"body", "main", "html", "[document]", "table", "tbody", "ul", "ol"} or len(held[id(parent)]) > 1:
+                break
+            item = parent
+        items[id(item)] = item
+    return list(items.values())
 
 
 def containers(items: list[Any]) -> list[str]:
     """Selectors for named blocks around every item, closest first."""
     found = []
+    shared = set.intersection(*({id(parent) for parent in item.parents} for item in items))
     for parent in items[0].parents:
         if parent.name in {"html", "[document]"}:
             break
-        if not all(any(other is parent for other in item.parents) for item in items[1:]):
+        if id(parent) not in shared:
             continue
         if parent.name in {"main", "article"}:
             found.append(parent.name)
@@ -98,15 +109,22 @@ def page_name(soup: Any, address: str) -> str:
 
 
 def find_lists(document: Any, base: Any, extract: Any) -> list[FoundList]:
-    """Return the most likely lists on the page, best first. ``extract`` checks each one with the real rules."""
+    """Return the most likely lists on the page, best first. ``extract`` checks each one with the real rules.
+
+    One small web worker serves the whole app, so a large page is sampled and the search stops at a time limit.
+    """
+    deadline = time.monotonic() + TIME_LIMIT
     from bs4 import BeautifulSoup
 
-    soup = BeautifulSoup(document.html, "html.parser")
+    soup = BeautifulSoup(re.sub(r"(?is)<(script|style|svg)\b.*?</\1\s*>", "", document.html)[:MAX_MARKUP], "html.parser")
     source = urlparse(document.final_url)
     base = replace(base, source_url=document.final_url, feed_title=base.feed_title or page_name(soup, document.final_url))
     here = document.final_url.split("#")[0].rstrip("/")
     links = []
-    for link in soup.find_all("a", href=True, limit=MAX_LINKS):
+    texts: dict[int, str] = {}
+    for link in soup.find_all("a", href=True):
+        if len(links) == MAX_LINKS:
+            break
         try:
             address = urljoin(document.final_url, str(link["href"]).strip()).split("#")[0]
             target = urlparse(address)
@@ -117,19 +135,26 @@ def find_lists(document: Any, base: Any, extract: Any) -> list[FoundList]:
         if link.find_parent(SKIP) or link.find_parent(attrs={"role": "navigation"}):
             continue
         links.append((link, address))
+        texts[id(link)] = text_of(link)
 
     # The same markup repeated, or the same kind of address repeated, is a possible list.
     groups: dict[tuple[str, Any], list[tuple[Any, str]]] = {}
+
+    def add(key: tuple[str, Any], link: Any, address: str) -> None:
+        group = groups.setdefault(key, [])
+        if len(group) < MAX_GROUP:
+            group.append((link, address))
+
     for link, address in links:
         segments = [part for part in urlparse(address).path.split("/") if part]
-        groups.setdefault(("shape", shape(link)), []).append((link, address))
+        add(("shape", shape(link)), link, address)
         prefix = []
         for part in segments[:-1][:2]:
             if not SEGMENT.fullmatch(part):
                 break
             prefix.append(part)
         if prefix:
-            groups.setdefault(("path", "/" + "/".join(prefix) + "/"), []).append((link, address))
+            add(("path", "/" + "/".join(prefix) + "/"), link, address)
 
     # Repeated blocks that hold several links each, such as a title and its category. The heading names the block, or else the longest text.
     inside: dict[int, tuple[Any, list[tuple[Any, str]]]] = {}
@@ -138,13 +163,13 @@ def find_lists(document: Any, base: Any, extract: Any) -> list[FoundList]:
             if parent.name in {"article", "li", "tr", "section", "div", "p"}:
                 inside.setdefault(id(parent), (parent, []))[1].append((link, address))
     for block, held in inside.values():
-        link, address = max(held, key=lambda row: (bool(row[0].find_parent(["h1", "h2", "h3", "h4"])), len(text_of(row[0]))))
-        groups.setdefault(("block", (id(block.parent), block.name, *sorted(classes(block)))), []).append((link, address))
+        link, address = max(held, key=lambda row: (bool(row[0].find_parent(["h1", "h2", "h3", "h4"])), len(texts[id(row[0])])))
+        add(("block", (id(block.parent), block.name, *sorted(classes(block)))), link, address)
 
     def rate(group: list[tuple[Any, str]]) -> float:
         titles: dict[str, str] = {}
         for link, address in group:
-            titles[address] = max(titles.get(address, ""), text_of(link), key=len)
+            titles[address] = max(titles.get(address, ""), texts[id(link)], key=len)
         if len(titles) < 3:
             return 0
         length = min(median(len(title) for title in titles.values()), 60)
@@ -163,15 +188,14 @@ def find_lists(document: Any, base: Any, extract: Any) -> list[FoundList]:
     checked: list[FoundList] = []
     found: list[FoundList] = []
     for score, (kind, key), group in ranked[:MAX_GROUPS]:
-        if not score:
+        if not score or time.monotonic() > deadline:
             break
         wanted = {address for _, address in group}
-        grouped = {id(link): address for link, address in group}
         configs = []
         if kind == "path":
             configs.append((f"a[href*='{key}']", ":scope", ":scope"))
         # One link can name several nested blocks, so look its block up by the parent in the key.
-        items = [next(parent for parent in link.parents if id(parent.parent) == key[0]) for link, _ in group] if kind == "block" else list({id(item): item for item in (item_for(link, address, grouped) for link, address in group)}.values())
+        items = [next(parent for parent in link.parents if id(parent.parent) == key[0]) for link, _ in group] if kind == "block" else items_for(group)
         if len({item.name for item in items}) == 1:
             own = simple_selector(items)
             scopes = containers(items)
@@ -180,7 +204,7 @@ def find_lists(document: Any, base: Any, extract: Any) -> list[FoundList]:
             is_link = items[0].name == "a"
             anchor = ":scope" if is_link else simple_selector([link for link, _ in group])
             heading = next((tag for tag in ("h1", "h2", "h3", "h4", "h5") if all(item.find(tag) for item in items)), "")
-            weak_text = sum(weak(text_of(link)) for link, _ in group) > len(group) * .2
+            weak_text = sum(weak(texts[id(link)]) for link, _ in group) > len(group) * .2
             if kind == "block" and "." not in anchor:
                 # Links that look alike are told apart by their place, which must be the same in every block.
                 places = {len(link.find_previous_siblings("a")) + 1 for link, _ in group}
@@ -193,9 +217,11 @@ def find_lists(document: Any, base: Any, extract: Any) -> list[FoundList]:
             configs += [(selector, title, anchor) for selector in dict.fromkeys(selectors)]
         best = None
         for item, title, link in configs:
+            if time.monotonic() > deadline or best is not None and best[0] > .98:
+                break
             config = replace(base, item_selector=item, title_selector=title, link_selector=link)
             try:
-                entries = extract(replace(config, max_items=100), document=document)
+                entries = extract(replace(config, max_items=MAX_ENTRIES), document=document, soup=soup)
             except (ValueError, RuntimeError):
                 continue
             got = {entry.link.split("#")[0] for entry in entries}
@@ -203,7 +229,7 @@ def find_lists(document: Any, base: Any, extract: Any) -> list[FoundList]:
             if len(got) < 3 or sum(weak(entry.title) for entry in entries) > len(entries) / 2:
                 continue
             hit = len(got & wanted)
-            fit = 2 * hit / (len(got) + len(wanted)) * len(titles) / len(entries)
+            fit = 2 * hit / (len(got) + min(len(wanted), MAX_ENTRIES)) * len(titles) / len(entries)
             if best is None or fit > best[0] + .02:
                 best = (fit, config, entries)
         if best is not None and best[0] >= .5:

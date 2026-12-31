@@ -1,4 +1,7 @@
 import unittest
+from unittest.mock import patch
+from bs4 import BeautifulSoup
+from rss_site_bridge import feed_finder
 from rss_site_bridge.app import FeedRequest, FetchedDocument, extract_feed_entries
 from rss_site_bridge.feed_finder import find_lists
 
@@ -53,6 +56,47 @@ class FeedFinderTests(unittest.TestCase):
         body = '<main>' + ''.join(f'<h3 class="lead"><a href="/news/{i}">A long main story title {i}</a></h3>' for i in range(8)) + '</main><div id="popular">' + ''.join(f'<p class="pop"><a href="/hot/{i}">Popular {i}</a></p>' for i in range(5)) + '</div>'
         found = find(body)
         self.assertEqual(['A long main story title 0', 'Popular 0'], [item.entries[0].title for item in found[:2]])
+
+    def test_a_long_list_is_found(self):
+        for rows in (99, 101, 320, 1000):
+            with self.subTest(rows=rows):
+                found = find('<div class="all">' + ''.join(f'<div class="row"><h3><a href="/item/{i}">Item number {i}</a></h3></div>' for i in range(rows)) + '</div>')
+                self.assertEqual(['Item number 0', 'Item number 1'], [entry.title for entry in found[0].entries[:2]])
+                self.assertEqual(25, len(found[0].entries))
+
+    def big_page(self, rows=3000):
+        return FetchedDocument('<main>' + ''.join(f'<div class="row"><h3><a href="/item/{i}">Item number {i} of many</a></h3><a class="tag" href="/tag/{i}">tag {i}</a><a class="by" href="/user/{i}">person {i}</a><a class="c" href="/item/{i}/comments">{i} comments</a></div>' for i in range(rows)) + '</main>', 'https://site.example/list')
+
+    def test_a_large_page_is_parsed_once_and_sampled(self):
+        seen, calls = [], []
+
+        def extract(config, *, document, soup):
+            seen.append(id(soup))
+            calls.append(len(soup.select(config.item_selector)))
+            return extract_feed_entries(config, document=document, soup=soup)
+        parsed = []
+
+        class Parser(BeautifulSoup):
+            def __init__(self, markup='', *args, **kwargs):
+                parsed.append(len(markup))
+                super().__init__(markup, *args, **kwargs)
+        with patch('bs4.BeautifulSoup', Parser):
+            found = find_lists(self.big_page(), FeedRequest('', 'https://site.example/list', '', '', '', '', 25, 0, 'http'), extract)
+        self.assertEqual('Item number 0 of many', found[0].entries[0].title)
+        self.assertEqual((1, 1), (len(parsed), len(set(seen))))
+        self.assertLessEqual(parsed[0], feed_finder.MAX_MARKUP)
+        self.assertLessEqual(len(calls), 20)
+
+    def test_the_time_limit_returns_the_best_so_far(self):
+        clock = iter([0, 0, 0] + [feed_finder.TIME_LIMIT + 1] * 1000)
+        with patch.object(feed_finder.time, 'monotonic', side_effect=lambda: next(clock)):
+            found = find_lists(self.big_page(50), FeedRequest('', 'https://site.example/list', '', '', '', '', 25, 0, 'http'), extract_feed_entries)
+        self.assertEqual(['Item number 0 of many'], [item.entries[0].title for item in found])
+
+    def test_a_long_menu_does_not_hide_the_items(self):
+        menu = '<div class="menu">' + ''.join(f'<a class="choice" href="/list/lang-{i}">Language {i}</a>' for i in range(700)) + '</div>'
+        titles, _ = self.titles(menu + '<div class="all">' + ''.join(f'<article class="row"><h2><a href="/repo/{i}">owner / project {i}</a></h2></article>' for i in range(12)) + '</div>')
+        self.assertEqual([f'owner / project {i}' for i in range(12)], titles)
 
     def test_nothing_to_follow(self):
         self.assertEqual([], find('<main><p>Hello</p><a href="https://other.example/a">Elsewhere</a></main>'))
