@@ -24,7 +24,7 @@ with TemporaryDirectory() as temp:
     origin = f'http://127.0.0.1:{server.server_port}'
     try:
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(channel='chrome', headless=True)
+            browser = pw.chromium.launch(headless=True)
             for width in (390, 1440):
                 page = browser.new_page(viewport={'width': width, 'height': 850})
                 authenticate_page(page, app, origin)

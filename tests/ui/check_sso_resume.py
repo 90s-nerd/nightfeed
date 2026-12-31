@@ -22,10 +22,12 @@ from ui_auth_support import create_ui_app, authenticate_page
 with TemporaryDirectory() as temp:
     db = Path(temp) / 'resume.db'
     app = create_ui_app({'DATABASE_PATH': db, 'START_SCHEDULER': False, 'TESTING': True})
+    server = make_server('127.0.0.1', 0, app, threaded=True)
+    origin = f'http://127.0.0.1:{server.server_port}'
     issuer = 'https://provider.test'
     cfg = settings(db) | dict(oidc_enabled=True, auto_login=True, disable_form=True,
         subject='fixture-owner', issuer=issuer, client_id='fixture',
-        client_secret='', redirect_uri='https://localhost/auth/oidc/callback', discovery=True)
+        client_secret='', allowed_origins=origin, discovery=True)
     # Supply an encrypted dummy client secret for constructing the client.
     from cryptography.fernet import Fernet
     from rss_site_bridge.auth import encryption_key
@@ -39,9 +41,7 @@ with TemporaryDirectory() as temp:
         authorization_endpoint=issuer+'/authorize', token_endpoint=issuer+'/token',
         jwks_uri=issuer+'/jwks', id_token_signing_alg_values_supported=['RS256'])
     provider.authorize_access_token.return_value = {'userinfo': {'iss': issuer, 'sub': cfg['subject']}}
-    server = make_server('127.0.0.1', 0, app, threaded=True)
     Thread(target=server.serve_forever, daemon=True).start()
-    origin = f'http://127.0.0.1:{server.server_port}'
     provider_app = Flask('fixture-provider')
     visits = []
     @provider_app.get('/authorize')
@@ -53,7 +53,7 @@ with TemporaryDirectory() as temp:
     provider.authorize_redirect.side_effect = lambda *args, **kwargs: redirect(f'http://127.0.0.1:{provider_server.server_port}/authorize')
     try:
         with patch('authlib.integrations.flask_client.OAuth.register', return_value=provider), sync_playwright() as pw:
-            browser = pw.chromium.launch(channel='chrome', headless=True)
+            browser = pw.chromium.launch(headless=True)
             for width in (390, 1440):
                 page = browser.new_page(viewport={'width': width, 'height': 850})
                 authenticate_page(page, app, origin)

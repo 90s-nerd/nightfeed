@@ -212,10 +212,11 @@ body .settings-toggle-control:checked::after { background: var(--nf-onPrimary); 
 }
 @media (min-width: 768px) and (max-width: 1023px) {
   .app-shell { display: block; }
-  .sidebar { position: static; height: auto; flex-direction: row; justify-content: space-between; align-items: center; padding: 16px 24px; border-right: 0; border-bottom: 1px solid var(--nf-border); }
+  .sidebar { position: static; height: auto; flex-direction: row; justify-content: space-between; align-items: center; padding: 16px 24px; gap: 16px; border-right: 0; border-bottom: 1px solid var(--nf-border); }
   .brand-copy span { display: none; }
-  .sidebar-menu { display: block; }
-  .nav-list { display: flex; flex-wrap: wrap; }
+  .sidebar-menu { display: block; flex: 0 1 auto; min-width: 0; }
+  .nav-list { display: flex; flex-wrap: wrap; gap: 4px; }
+  .nav-link { padding: 12px 8px; }
   .main { padding: 32px 24px; }
 }
 @media (max-width: 767px) {
@@ -235,6 +236,8 @@ body .settings-toggle-control:checked::after { background: var(--nf-onPrimary); 
   .nav-list { position: fixed; bottom: 0; left: 0; right: 0; z-index: 50; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; padding: 4px max(4px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left)); background: var(--nf-surface); border-top: 1px solid var(--nf-border); }
   .nav-link { flex-direction: column; justify-content: center; padding: 4px 0; gap: 2px; font-size: 12px; line-height: 16px; min-height: 48px; position: relative; }
   .nav-link.active { background: transparent; color: var(--nf-primary); }
+  /* Keep the bar one line tall; assistive technology still reads the full name. */
+  .nav-label-extra { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .nav-link .pill { position: absolute; top: 0; right: 4px; justify-content: center; box-sizing: border-box; min-width: 20px; height: 20px; min-height: 20px; padding: 0 5px; font-size: 12px; line-height: 1; }
   .main { padding: calc(92px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) calc(88px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
   .focused-browser .main { padding-top: 28px; }

@@ -26,7 +26,7 @@ with TemporaryDirectory() as temp:
     errors=[]
     try:
         with sync_playwright() as pw:
-            browser=pw.chromium.launch(channel='chrome',headless=True)
+            browser=pw.chromium.launch(headless=True)
             for zone,locale,expected in [('America/Chicago','en-US','Today 01:56 PM'),('Asia/Tokyo','en-US','Tomorrow 03:56 AM'),('America/Chicago','en-GB','Today 13:56')]:
                 ctx=browser.new_context(timezone_id=zone,locale=locale)
                 page=ctx.new_page(); authenticate_page(page, app, origin);page.on('pageerror',lambda e:errors.append(str(e)))

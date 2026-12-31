@@ -22,7 +22,7 @@ with TemporaryDirectory() as temp:
     origin = f'http://127.0.0.1:{server.server_port}'
     try:
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(channel='chrome', headless=True)
+            browser = pw.chromium.launch(headless=True)
             for width in (390, 1440):
                 with closing(connect_db(db)) as conn:
                     conn.execute('DELETE FROM feed_items')

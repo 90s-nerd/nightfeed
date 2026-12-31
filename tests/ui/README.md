@@ -4,36 +4,23 @@ These optional checks run a real Flask app with a temporary SQLite database and
 fixture extraction/downloaders. They do not use your configured feeds, database,
 SMTP server, or downloader connections.
 
-Install the browser extra (`pip install ".[browser]"`) and Google Chrome, then
-run the scripts from the repository root:
+Install the browser extra and its Chromium, then run every check from the
+repository root:
 
 ```bash
-python tests/ui/check_refresh.py
-python tests/ui/check_feed_editor.py
-python tests/ui/check_feedback.py
-python tests/ui/check_hints.py
-python tests/ui/check_topic_dates.py
-python tests/ui/check_notification_menu.py
-python tests/ui/check_async_timeline.py
-python tests/ui/check_notification_reports.py
-python tests/ui/check_topic_seen.py
-python tests/ui/check_topic_features.py
-python tests/ui/check_item_links.py
-python tests/ui/check_notices.py
-python tests/ui/check_loading.py
-python tests/ui/check_push_notifications.py
-python tests/ui/check_auth.py
-python tests/ui/check_sso_resume.py
-python tests/ui/check_oauth.py
-python tests/ui/check_assistant.py
-python tests/ui/check_tasks.py
-python tests/ui/check_safe_browser.py
+pip install ".[browser]"
+playwright install chromium
+python tests/ui/run_all.py
 ```
+
+Name checks to run only those, such as `python tests/ui/run_all.py check_auth check_tasks`,
+and use `--jobs` to change how many run at once. Each script also runs on its own.
+CI runs all of them on every pull request and before publishing an image.
 
 The checks cover responsive layouts and themes, feed creation/editing and
 preview, search timing, browser-local timestamps, download submission states,
-hint alignment, and notification menus. Screenshots and reports are written to
-the ignored `.test-preview/` directory. The regular backend suite remains
+hint alignment, and notification menus. Screenshots, reports and logs are
+written to the ignored `.test-preview/` directory. The regular backend suite remains
 `python -m unittest discover -s tests -q`.
 
 Feature fixtures complete real owner onboarding and supply an authenticated session

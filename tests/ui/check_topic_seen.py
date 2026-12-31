@@ -29,7 +29,7 @@ with TemporaryDirectory() as temp:
     errors = []
     try:
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(channel='chrome', headless=True)
+            browser = pw.chromium.launch(headless=True)
             context = browser.new_context(viewport={'width': 390, 'height': 700})
             page = context.new_page(); authenticate_page(page, app, origin)
             page.on('pageerror', lambda error: errors.append(str(error)))

@@ -28,7 +28,7 @@ with TemporaryDirectory() as temp:
     output.mkdir(parents=True, exist_ok=True)
     try:
         with sync_playwright() as pw, patch.object(push, 'deliver') as deliver:
-            browser = pw.chromium.launch(channel='chrome', headless=True)
+            browser = pw.chromium.launch(headless=True)
             for width in (390, 1440):
                 for theme in ('light', 'dark'):
                     page = browser.new_page(viewport=dict(width=width, height=900)); authenticate_page(page, app, origin)

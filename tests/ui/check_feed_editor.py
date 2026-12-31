@@ -45,7 +45,7 @@ def run():
         origin = f'http://127.0.0.1:{server.server_port}'
         try:
             with patch('rss_site_bridge.app.extract_feed_entries', side_effect=fixture_extract), sync_playwright() as pw:
-                browser = pw.chromium.launch(channel='chrome', headless=True)
+                browser = pw.chromium.launch(headless=True)
                 for theme in ['light', 'dark']:
                     for width in [390, 1440]:
                         page = browser.new_page(viewport={'width': width, 'height': 1000}); authenticate_page(page, app, origin)

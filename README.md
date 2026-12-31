@@ -572,6 +572,16 @@ Reverse proxy note:
 - Nightfeed accepts forwarded client IP headers only from explicitly configured trusted proxies. The browser scheme is accepted from a listed direct proxy independently of client-IP hop count. Configure them under Settings → Security; preserve the Host header at your proxy.
 - If you want feed URLs to always use a fixed public host, set `Public base URL` in the Nightfeed settings page.
 
+## Dependency versions
+
+`requirements.lock` pins the exact versions, with hashes, that CI and the Docker image install. `pip install .` still accepts any version allowed by `pyproject.toml`. After changing dependencies there, or to pick up newer releases and security fixes, regenerate the lock with [uv](https://docs.astral.sh/uv/) and commit it:
+
+```bash
+uv pip compile pyproject.toml --extra browser --universal --python-version 3.12 --generate-hashes --upgrade -o requirements.lock
+```
+
+A weekly workflow, **Newest dependencies**, runs the tests and browser checks against the newest allowed versions and fails when one of them breaks Nightfeed. The published image keeps its locked versions either way.
+
 ## Older Pip Fallback
 
 If your local `pip` or setuptools environment is too old to build directly from `pyproject.toml`, use the compatibility fallback:

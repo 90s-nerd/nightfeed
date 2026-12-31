@@ -51,7 +51,7 @@ with TemporaryDirectory() as temp:
     output.mkdir(parents=True, exist_ok=True)
     try:
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(channel='chrome', headless=True)
+            browser = pw.chromium.launch(headless=True)
             page = browser.new_page(); authenticate_page(page, app, origin)
             page.on('pageerror', lambda error: errors.append(str(error)))
             for theme in ('light', 'dark'):

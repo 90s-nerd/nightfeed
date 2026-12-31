@@ -37,7 +37,7 @@ with TemporaryDirectory(dir=ROOT/'.test-preview') as temp:
     try:
         with patch('rss_site_bridge.assistant_provider.complete',side_effect=provider),patch.object(core,'send_smtp_message'),patch('rss_site_bridge.push_notifications.deliver'):
             with sync_playwright() as playwright:
-                browser=playwright.chromium.launch(channel='chrome');context=browser.new_context(viewport=dict(width=1440,height=1000));context.add_cookies([dict(name='nightfeed_auth',value=client.get_cookie('nightfeed_auth').value,url=address)])
+                browser=playwright.chromium.launch();context=browser.new_context(viewport=dict(width=1440,height=1000));context.add_cookies([dict(name='nightfeed_auth',value=client.get_cookie('nightfeed_auth').value,url=address)])
                 page=context.new_page();page.add_init_script("localStorage.setItem('nightfeed.push.device','ui-device-secret')");errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
                 page.goto(address+'/');page.get_by_role('button',name='Open Nightfeed assistant').click();page.get_by_label('Message',exact=True).fill('Notify me when Spider Man comes in');page.get_by_role('button',name='Send message').click()
                 expect(page.get_by_text('Which Spider-Man topic: a movie, comic, or news? This will help create your notification task.',exact=True)).to_be_visible()

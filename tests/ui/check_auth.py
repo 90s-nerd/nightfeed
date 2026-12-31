@@ -21,7 +21,7 @@ with TemporaryDirectory(dir='.test-preview') as temp:
  address=f'http://127.0.0.1:{server.server_port}'
  try:
   with sync_playwright() as p:
-   browser=p.chromium.launch(channel='chrome')
+   browser=p.chromium.launch()
    page=browser.new_page(viewport={'width':1280,'height':900})
    errors=[];page.on('pageerror',lambda e:errors.append(e.stack))
    page.goto(address)
