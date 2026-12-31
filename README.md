@@ -43,8 +43,9 @@ which titles you want to follow. The assistant inspects the page, tests selector
 with Nightfeed's real extractor, and displays up to three actual items. It can
 prepare feed creation/edits, pause/resume, immediate refreshes, and global schedule
 timezone, public feed URL and non-secret SMTP settings changes. Saved passwords
-are preserved; configure credentials in Settings. Review the complete proposal and choose **Approve**, or
-explicitly say **create it** / **apply changes**. Proposals expire after one hour,
+are preserved; configure credentials in Settings. Each proposal lists what will change, old value
+to new, and its button names the action, such as **Save changes** or **Create feed**. You can also
+say **create it** / **apply changes**. Proposals expire after one hour,
 reject intervening changes, and cannot create duplicate feeds when retried. Saved
 feeds use ordinary extraction and scheduling without AI calls. The manual editor
 remains available.
@@ -60,14 +61,20 @@ unsave a topic and mark one or all unread topics seen. An explicit chat request 
 refresh an existing feed runs immediately; it does not require a second approval.
 Saving or unsaving one topic, marking one topic or notification read, and changing
 this device's color theme also apply immediately in chat, because each is easy to
-undo. Other changes appear as a card with **Approve** and **Deny** buttons; typing
-“yes” also approves a single pending card. Chat inspects, retries and prepares
+undo. Other changes appear as a card with one button that does it and one that leaves
+things alone; typing “yes” also approves a single pending card. Deleting is marked in red,
+and deleting a feed offers to pause it instead. After a change, the chat offers **Undo**
+and a next step. Undo covers feed edits, pausing, reading and saving, watches and
+settings. It refuses when the same thing was changed again since, and it is not offered for
+creating, copying, deleting, clearing history or checking a feed. Chat inspects, retries and prepares
 changes without asking first, and shows buttons when it needs a choice from you. Bulk proposals cover only the items
 captured before approval, excluding later arrivals.
 
 The assistant knows which page you have open: the feed and tab, a linked item or
 notification, a task, timeline filters, and the items on screen. On a feed's page,
-“check why it is failing” means that feed. The browser sends only the address and
+“check why it is failing” means that feed. Every page, from the timeline to each settings
+page, also has its own suggestions to tap when a chat starts. Items listed in an answer can be
+saved or marked read there. If a reply fails, **Try again** resends the same message. The browser sends only the address and
 item IDs; the server reads the details with your account's permissions.
 
 Search covers **saved Nightfeed feeds and stored topic content only**. The assistant
@@ -178,7 +185,7 @@ Matches are grouped per refresh and the same stored URL is not alerted twice by
 one task, even across feeds. A once-only task completes on its first matching batch.
 Manual or paused feeds need a refresh before they can produce matches.
 
-Use the assistant's **Tasks** tab or **Settings → Tasks** to see rules, matches,
+Use **Tasks** in the assistant's **Chats and tasks** menu, or **Settings → Tasks** to see rules, matches,
 delivery history and expiry, or edit, pause, reactivate and archive tasks. The full
 Tasks page works without an AI provider. Expired tasks archive automatically and
 retain their history. Previously queued deliveries continue retrying independently;
