@@ -279,6 +279,8 @@ body:not(.focused-browser) .assistant-launcher .assistant-companion-greeting { p
 .safe-browser-device-option.is-active { background: var(--nf-surface); box-shadow: 0 0 0 1px var(--nf-controlBorder); }
 .safe-browser-status { padding: 0 2px 10px; border: 0; font-size: 14px; line-height: 20px; gap: 2px 16px; }
 .safe-browser-status [hidden] { display: none; }
+.safe-browser-stopped { flex: 1 0 100%; grid-column: 1 / -1; }
+.safe-browser-stopped button { padding: 6px 4px; border: 0; background: none; color: var(--text); font: inherit; text-decoration: underline; overflow-wrap: anywhere; cursor: pointer; }
 .safe-browser-viewport { border: 1px solid var(--nf-border); border-radius: 14px; }
 .safe-browser-empty { justify-content: flex-start; padding-top: 48px; }
 .browser-header.topbar { flex-flow: row wrap; align-items: center; justify-content: space-between; gap: 0 20px; }

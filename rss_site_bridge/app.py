@@ -4,6 +4,7 @@ from markupsafe import Markup
 
 from . import grouping
 from .live_view import LiveView
+from .page_guard import PageGuard
 from .shared_browser import shared_browser
 from .site_feed import FEED_TYPES, advertised_feeds, feed_list, feed_to_html, first_feed, matching, usual_feeds
 from .downloaders import register as register_downloaders, eligible_profiles, MAX_SUBMISSION_BYTES, encryption_key
@@ -118,6 +119,8 @@ SAFE_BROWSER_BLOCKED_HOST_PARTS = (
     "propellerads.",
     "adsterra.",
     "onclicka.",
+    "adsco.re",
+    "displayvertising.",
 )
 _safe_browser_sessions: dict[str, "SafeBrowserSession"] = {}
 _safe_browser_sessions_lock = Lock()
@@ -333,6 +336,7 @@ class SafeBrowserSession:
         blocked_requests = 0
         last_user_interaction = 0.0
         viewport_mode = "desktop"
+        guard = PageGuard()
         downloads: dict[str, dict[str, Any]] = {}
         magnet_error = ""
 
@@ -393,7 +397,37 @@ class SafeBrowserSession:
                         event.preventDefault();
                         if (/^magnet:/i.test(target)) window.__nightfeedCaptureMagnet(target).catch(() => {});
                       });
+                      // Stopping a move to another site from outside also stops a page that is still loading, so ask first.
+                      let agreed = '';
+                      if (window === window.top) window.navigation?.addEventListener('navigate', (event) => {
+                        const target = event.destination.url;
+                        if (document.readyState === 'complete' || event.navigationType === 'traverse' || !event.cancelable
+                            || event.formData || !/^https?:/i.test(target) || target === agreed || new URL(target).host === location.host) return;
+                        event.preventDefault();
+                        window.__nightfeedMayLeave(target).then((allowed) => {
+                          if (allowed) { agreed = target; location.replace(target); }
+                        }, () => {});
+                      });
                       window.print = () => {};
+                      // Ad scripts lay a see-through frame of their own making over the whole page, so that every tap is theirs.
+                      // Consent notices and human checks come from an address or are part of the page, and stay.
+                      const clearCovers = () => {
+                        for (const frame of document.querySelectorAll('iframe')) {
+                          if (/^https?:/i.test(frame.src)) continue;
+                          let cover = null;
+                          for (let el = frame; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+                            const box = el.getBoundingClientRect();
+                            if (getComputedStyle(el).position === 'fixed' && box.width >= innerWidth * .8 && box.height >= innerHeight * .8) cover = el;
+                          }
+                          cover?.remove();
+                        }
+                      };
+                      if (window === window.top) {
+                        let clearing = 0;
+                        new MutationObserver(() => {
+                          clearing ||= setTimeout(() => { clearing = 0; clearCovers(); }, 100);
+                        }).observe(document, {childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'srcdoc']});
+                      }
                       const originalOpen = window.open;
                       window.open = function(url, ...args) {
                         if (/^magnet:/i.test(String(url))) {
@@ -419,6 +453,14 @@ class SafeBrowserSession:
                     })();
                     """
                 )
+
+                def may_leave(source, url):
+                    allowed = guard.allows(url, page.url)
+                    if not allowed:
+                        guard.offer(url)
+                    return allowed
+
+                context.expose_binding("__nightfeedMayLeave", may_leave)
                 page = context.new_page()
                 document_id = 0
 
@@ -432,9 +474,15 @@ class SafeBrowserSession:
                 navigation_events.send("Page.enable")
                 own_frames = {navigation_events.send("Page.getFrameTree")["frameTree"]["frame"]["id"]}
                 navigation_events.on("Page.frameAttached", lambda event: own_frames.add(event["frameId"]))
-                navigation_events.on("Page.frameRequestedNavigation", lambda event: (
-                    capture_magnet(None, event["url"]) if event.get("url", "").lower().startswith("magnet:") else None
-                ))
+                form_target = ""
+
+                def navigation_requested(event):
+                    nonlocal form_target
+                    if event["url"].lower().startswith("magnet:"):
+                        capture_magnet(None, event["url"])
+                    form_target = event["url"] if event["reason"].startswith("formSubmission") else ""
+
+                navigation_events.on("Page.frameRequestedNavigation", navigation_requested)
                 page.set_default_navigation_timeout(15000)
                 page.set_default_timeout(15000)
 
@@ -456,7 +504,19 @@ class SafeBrowserSession:
                         blocked_requests += 1
                         route.abort()
                         return
+                    if route.request.is_navigation_request() and route.request.frame == page.main_frame and not guard.allows(
+                        route.request.url, page.url, form=route.request.method == "POST" or route.request.url == form_target
+                    ):
+                        guard.offer(route.request.url)
+                        route.abort("aborted")  # Any other reason would replace the page with an error.
+                        return
                     route.continue_()
+
+                def handle_popup_route(route):
+                    # Only new windows get here, as the page has its own rules. Nothing is loaded for them.
+                    if not any(part in (urlparse(route.request.url).hostname or "").lower() for part in SAFE_BROWSER_BLOCKED_HOST_PARTS):
+                        guard.offer(route.request.url)
+                    route.abort("aborted")
 
                 def handle_popup(popup):
                     nonlocal popup_attempts
@@ -500,12 +560,14 @@ class SafeBrowserSession:
                             item["status"] = "failed"
 
                 page.route("**/*", handle_route)
-                page.on("popup", handle_popup)
+                context.route("**/*", handle_popup_route)
+                context.on("page", handle_popup)
                 page.on("filechooser", lambda chooser: None)  # Listening keeps the browser from opening its own file window.
                 download_events.on("Browser.downloadWillBegin", download_started)
                 download_events.on("Browser.downloadProgress", download_progress)
                 if self.source_url:
                     # A refusal is shown like any page: it may hold a check that only a person can answer.
+                    guard.request(self.source_url)
                     page.goto(self.source_url, wait_until="domcontentloaded")
                 page.wait_for_timeout(400)
                 self.ready.set()
@@ -563,7 +625,12 @@ class SafeBrowserSession:
                             el = child;
                           }
                           const anchor = el?.closest('a[href]');
-                          return anchor ? {url: anchor.href, text: (anchor.textContent || anchor.href).trim().slice(0,300)} : null;
+                          if (!anchor) return null;
+                          // Ad scripts lay empty or see-through links over the page.
+                          const box = el.getBoundingClientRect();
+                          const visible = Boolean(anchor.innerText?.trim() || anchor.querySelector('img, svg, picture, video, canvas'))
+                            && box.width * box.height < innerWidth * innerHeight / 2 && el.checkVisibility({opacityProperty: true, visibilityProperty: true});
+                          return {url: anchor.href, text: (anchor.textContent || anchor.href).trim().slice(0,300), visible};
                         }""", {"x": x - offset_x, "y": y - offset_y})
                         if link:
                             return link
@@ -624,6 +691,7 @@ class SafeBrowserSession:
                         "can_go_forward": history["currentIndex"] < len(history["entries"]) - 1,
                         "focused_input": focused_input(),
                         "popup_attempts": popup_attempts,
+                        "stopped_pages": [{"url": url, "host": urlparse(url).hostname} for url in guard.offers],
                         "blocked_requests": blocked_requests,
                         "magnet_error": magnet_error,
                         "viewport_mode": viewport_mode,
@@ -678,6 +746,11 @@ class SafeBrowserSession:
                         elif action == "click":
                             last_user_interaction = time.monotonic()
                             pointer = (float(payload["x"]), float(payload["y"]))
+                            try:
+                                link = link_at_point(*pointer)
+                            except PlaywrightError:
+                                link = None  # The page is changing under the tap.
+                            guard.tapped(link["url"] if link and link["visible"] else "")
                             page.mouse.click(*pointer)
                             result = state()
                             result["focused_input"] = focused_input()
@@ -713,15 +786,19 @@ class SafeBrowserSession:
                             key = str(payload.get("key", ""))[:40]
                             if not key:
                                 raise ValueError("A key is required.")
+                            if key == "Enter":  # Other keys may only scroll.
+                                guard.typed()
                             page.keyboard.press(key)
                             result = state()
                             result["focused_input"] = focused_input()
                         elif action == "text":
                             last_user_interaction = time.monotonic()
+                            guard.typed()
                             page.keyboard.insert_text(str(payload.get("text", ""))[:2000])
                             result = state()
                         elif action == "edit":
                             last_user_interaction = time.monotonic()
+                            guard.typed()
                             text = str(payload.get("text", ""))
                             if len(text) > 100000:
                                 raise ValueError("The selected field exceeds the typing limit.")
@@ -745,12 +822,15 @@ class SafeBrowserSession:
                                     handle.dispose()
                             result = state()
                         elif action == "back":
+                            guard.request()
                             page.go_back(wait_until="domcontentloaded")
                             result = state()
                         elif action == "forward":
+                            guard.request()
                             page.go_forward(wait_until="domcontentloaded")
                             result = state()
                         elif action == "reload":
+                            guard.request()
                             page.reload(wait_until="domcontentloaded")
                             result = state()
                         elif action == "navigate":
@@ -758,6 +838,7 @@ class SafeBrowserSession:
                             target = normalize_browser_url(str(payload.get("url", "")))
                             if not is_safe_browser_url(target):
                                 raise ValueError("Only public http or https URLs can be opened.")
+                            guard.request(target)
                             page.goto(target, wait_until="domcontentloaded")
                             result = state()
                         elif action == "viewport":
@@ -800,6 +881,8 @@ class SafeBrowserSession:
                         command_response.put(result)
                     except BaseException as exc:
                         command_response.put(exc)
+                    finally:
+                        guard.request_done()
                 keep_cookies()
                 context.close()
         except BaseException as exc:
@@ -3209,11 +3292,20 @@ def fetch_html_browser(
                     return
                 if parsed_request.netloc and parsed_request.netloc != parsed_source.netloc:
                     blocked_requests["offsite"] += 1
-                    route.abort()
+                    # A page that sends itself to another site stays as it is, instead of turning into an error.
+                    leaving = route.request.is_navigation_request() and route.request.frame == page.main_frame
+                    route.abort("aborted" if leaving else "failed")
                     return
                 route.continue_()
 
             page.route("**/*", handle_route)
+            page.add_init_script("""
+                window.open = () => null;
+                // Stopping this from outside, as below, would also stop a page that is still loading.
+                if (window === window.top) window.navigation?.addEventListener('navigate', (event) => {
+                  if (event.cancelable && new URL(event.destination.url).host !== location.host) event.preventDefault();
+                });
+            """)
             page.on("popup", lambda popup: popup.close())
 
             emit_progress(progress, "Fetching content", "Loading the rendered page in the browser.")
