@@ -3,7 +3,7 @@ from __future__ import annotations
 from markupsafe import Markup
 
 from . import grouping
-from .site_feed import FEED_TYPES, feed_list, feed_to_html, known_feed
+from .site_feed import FEED_TYPES, advertised_feeds, feed_list, feed_to_html, first_feed, usual_feeds
 from .downloaders import register as register_downloaders, eligible_profiles, MAX_SUBMISSION_BYTES, encryption_key
 from .downloader_adapters import parse_magnet
 from .push_notifications import register as register_push, initialize as initialize_push, enqueue as enqueue_push
@@ -4408,29 +4408,36 @@ def classify_refresh_error(exc: BaseException) -> str:
 
 
 def look_for_lists(address: str) -> tuple[list[Any], str]:
-    """Find lists on a page, over plain HTTP first and then in the browser for pages that need scripts."""
+    """Find lists on a page, over plain HTTP first and then in the browser for pages that need scripts.
+
+    The site's own feed is the way in when it refuses the page, or when no list can be found on it.
+    """
     from .feed_finder import find_lists
 
     error = ""
-    feed_address = known_feed(address)
-    for target, mode in ([(feed_address, "http")] if feed_address else []) + [(address, "http"), (address, "browser")]:
+    advertised: list[str] = []
+    for mode in ("http", "browser"):
+        base = FeedRequest("", address, "", "", "", "", 25, 360, mode)
         try:
-            document = fetch_html(target, mode)
-            base = FeedRequest("", target, "", "", "", "", 25, 360, mode)
+            document = fetch_html(address, mode)
             if document.is_feed:
                 return [feed_list(document, base, extract_feed_entries)], ""
             lists = find_lists(document, base, extract_feed_entries)
         except (ValueError, RuntimeError) as exc:
-            if target != address:
-                continue  # The page itself says more about what is wrong than a feed nobody asked for.
             # The browser is optional, so its own trouble never hides what the first attempt said.
             error = error or (str(exc) if mode == "http" else "")
             if re.search(r"http error: (404|410)|expected html|response limit", error, re.IGNORECASE):
                 break
+            if mode == "http" and re.search(r"http error: (401|403|429)", error, re.IGNORECASE):
+                feed = first_feed(usual_feeds(address), base, fetch_html, extract_feed_entries)
+                if feed:
+                    return [feed], ""
             continue
         if lists:
             return lists, ""
-    return [], error
+        advertised += [item for item in advertised_feeds(document) if item not in advertised]
+    feed = first_feed(advertised, FeedRequest("", address, "", "", "", "", 25, 360, "http"), fetch_html, extract_feed_entries)
+    return ([feed], "") if feed else ([], error)
 
 
 def feed_problem(profile: StoredProfile) -> dict[str, str] | None:

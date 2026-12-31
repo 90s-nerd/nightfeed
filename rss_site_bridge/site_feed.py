@@ -8,13 +8,13 @@ from dataclasses import replace
 from html import escape
 import re
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 import xml.etree.ElementTree as ET
 
 FEED_TYPES = {"application/rss+xml", "application/atom+xml", "application/rdf+xml", "application/xml", "text/xml"}
 SELECTORS = dict(item_selector="article.feed-entry", title_selector="h2 a", link_selector="h2 a")
-MEDIUM_PAGE = re.compile(r"/(@[\w.-]+|tag/[\w-]+|[\w-]+(/tagged/[\w-]+)?)/?")
-MEDIUM_OWN_PAGES = {"about", "business", "creators", "explore-topics", "feed", "jobs", "me", "membership", "new-story", "plans", "search", "tag", "topics"}
+TRACKING = re.compile(r"source|ref|fbclid|gclid|utm_\w+")
+MAX_ADVERTISED = 3
 
 
 def local_name(node: Any) -> str:
@@ -72,15 +72,52 @@ def feed_to_html(data: bytes) -> str | None:
     return f"<!doctype html><title>{escape(plain(child(head, 'title')))}</title><main>{''.join(rows)}</main>"
 
 
-def known_feed(address: str) -> str:
-    """Return the feed for a page whose site refuses automatic visits but documents a feed for them, or ""."""
+def advertised_feeds(document: Any) -> list[str]:
+    """Return the feeds a page names in its own markup. Only its own host counts, because the page chooses the addresses."""
+    from bs4 import BeautifulSoup
+    from .feed_finder import MAX_MARKUP, without_scripts
+
+    found = []
+    for link in BeautifulSoup(without_scripts(document.html)[:MAX_MARKUP], "html.parser").find_all("link", href=True):
+        kind = str(link.get("type") or "").split(";")[0].strip().lower()
+        if "alternate" not in [name.lower() for name in link.get("rel") or []] or kind not in {"application/rss+xml", "application/atom+xml"}:
+            continue
+        try:
+            address = urljoin(document.final_url, str(link["href"]).strip())
+            target = urlparse(address)
+        except ValueError:
+            continue
+        if target.scheme in {"http", "https"} and target.netloc == urlparse(document.final_url).netloc and address not in found:
+            found.append(address)
+    return found[:MAX_ADVERTISED]
+
+
+def usual_feeds(address: str) -> list[str]:
+    """Return where sites usually keep the feed for a page, for when the page itself can't be read.
+
+    Each one belongs to this page. A feed for the whole site is only tried for the front page.
+    """
     page = urlparse(address)
-    host = page.netloc.lower().removeprefix("www.")
-    if host == "medium.com" and MEDIUM_PAGE.fullmatch(page.path) and page.path.strip("/") not in MEDIUM_OWN_PAGES:
-        return "https://medium.com/feed" + page.path.rstrip("/")
-    if re.fullmatch(r"[\w-]+\.medium\.com", host) and page.path in {"", "/"} and host.split(".")[0] not in {"help", "policy", "blog"}:
-        return f"https://{host}/feed"
-    return ""
+    if any(not TRACKING.fullmatch(part.split("=")[0]) for part in page.query.split("&") if part):
+        return []  # The query picks what the page shows, and a feed address wouldn't carry it.
+    path = page.path.rstrip("/")
+    paths = [f"{path}/feed", f"/feed{path}", f"{path}.rss", f"{path}/rss"] if path else ["/feed", "/rss", "/feed.xml", "/rss.xml", "/atom.xml", "/index.xml"]
+    return [f"{page.scheme}://{page.netloc}{item}" for item in paths]
+
+
+def first_feed(addresses: list[str], base: Any, fetch: Any, extract: Any) -> Any:
+    """Return the first address that holds a feed with entries, as a list that can be followed."""
+    for address in addresses:
+        try:
+            document = fetch(address, "http")
+            if document.is_feed:
+                return feed_list(document, base, extract)
+        except (ValueError, RuntimeError) as exc:
+            if "connection error" in str(exc).lower():
+                return None  # A host that doesn't answer isn't asked again.
+        except OSError:
+            return None
+    return None
 
 
 def feed_list(document: Any, base: Any, extract: Any) -> Any:

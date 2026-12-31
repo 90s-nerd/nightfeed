@@ -14,7 +14,7 @@ Nightfeed is open source under the [MIT License](LICENSE.md), which permits pers
 - Refreshes sources on demand and on a background timer.
 - Opens refresh notifications as saved reports showing new entries, before/after updates, and failure diagnostics. Opening a report marks it as read; changed entries include Open safely links. Reports created before this feature retain their existing summary; entry-level history is recorded for subsequent refreshes.
 - Sends optional Web Push summaries to individual devices, with feed selection, quiet hours, and daily limits. Includes a short Home Screen installation guide in Settings.
-- Follows RSS and Atom feeds as well as pages. Paste a feed's address, or a Medium author, publication or tag page: Medium refuses automatic visits to those, so Nightfeed follows the feed Medium publishes for them.
+- Follows RSS and Atom feeds as well as pages. Paste a feed's address or the page's. When a site refuses automatic visits, or no list is found on the page, Nightfeed looks for the site's own feed: the one the page names, or the usual addresses on the same host.
 - Uses HTTP-only fetching by default.
 - Offers an optional hardened browser mode for JavaScript-rendered pages.
 - Opens stored topics or any public HTTP/HTTPS URL in an optional interactive, isolated browser with popup and ad-request controls.
