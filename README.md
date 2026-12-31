@@ -26,7 +26,7 @@ The default mode is the safest path for noisy sites because it never opens a bro
 
 ### AI assistant and MCP
 
-Open **Settings → AI assistant and MCP → Manage AI and MCP** to add a named AI
+Open **Settings → Assistant** to add a named AI
 connection. Choose **OpenAI Responses API** with `https://api.openai.com/v1`, or
 **OpenAI-compatible chat API** for another service. Examples include
 `http://ollama:11434/v1` and `http://openwebui:8080/api`; use hostnames reachable
@@ -117,7 +117,7 @@ optional USD prices per million input, output, cached and cache-write tokens for
 cost estimates. Estimates exclude audio, search, and other non-token fees and are
 not provider invoices. Missing usage or pricing is shown as unavailable.
 
-**Settings → AI and MCP → Audit history** lists messages, provider calls, connection
+**Settings → Assistant → Audit history** lists messages, provider calls, connection
 tests, transcription, tool calls and approvals, including failed operations, grouped
 by conversation. Expand a chat for its complete usage totals and recent events;
 select **View full history** to page through that chat. Activity outside chats has
@@ -194,7 +194,7 @@ Matches are grouped per refresh and the same stored URL is not alerted twice by
 one task, even across feeds. A once-only task completes on its first matching batch.
 Manual or paused feeds need a refresh before they can produce matches.
 
-Use **Tasks** in the assistant's **Chats and tasks** menu, or **Settings → Tasks** to see rules, matches,
+Use **Tasks** in the assistant's **Chats and tasks** menu, or **Settings → Alerts** to see rules, matches,
 delivery history and expiry, or edit, pause, reactivate and archive tasks. The full
 Tasks page works without an AI provider. Expired tasks archive automatically and
 retain their history. Previously queued deliveries continue retrying independently;
@@ -205,7 +205,7 @@ can result in a repeated delivery. Task events also appear in AI audit history.
 
 ### External agents
 
-**MCP works independently of AI configuration.** Under **Settings → AI and MCP**,
+**MCP works independently of AI configuration.** Under **Settings → Assistant**,
 enter your public HTTPS Nightfeed URL (without a path) and enable MCP. Use:
 
 - Transport: **Streamable HTTP** (stateless, JSON responses)
@@ -306,7 +306,7 @@ when it expires. Restoring a tab or returning to the app checks the session befo
 showing private content; temporary network failures wait for revalidation.
 Password changes revoke other sessions. Security changes also sign out other sessions.
 
-Open **Settings → Manage profile** to change
+Open **Settings → Profile** to change
 your display name. After linking your SSO identity, **Use name from SSO provider**
 makes the name read-only and refreshes it from the verified ID token's `name` claim
 on SSO sign-in. Your local name is retained for switching back. If the provider
@@ -315,7 +315,7 @@ local name until the provider supplies one.
 Logout revokes the server session, clears browser cache and stops the session from
 being reused. It preserves push registration, notification preferences and the device
 management token, so notifications continue after logout or session expiry without
-re-enabling them. Use **Settings → Mobile notifications → Turn off** to stop delivery
+re-enabling them. Use **Settings → Notifications on this device → Turn off** to stop delivery
 on a device. Private responses use `no-store`. Push notices include feed names and
 new/updated topic counts (or failure counts), including while signed out. Opening
 the notification list or report requires a valid session; otherwise Nightfeed shows
@@ -433,7 +433,7 @@ account creation; the current owner model does not imply shared multi-user acces
 
 ### Mobile notifications
 
-Serve Nightfeed over HTTPS with a certificate trusted by your phone. Open **Settings → Mobile notifications** on each device. On iPhone/iPad (iOS/iPadOS 16.4 or later), first use **Add to Home Screen** for the short Safari guide, then open the installed app to enable notifications. Android and desktop browsers can enable push directly; the guide also explains installing Nightfeed as an app.
+Serve Nightfeed over HTTPS with a certificate trusted by your phone. Open **Settings → Notifications on this device** on each device. On iPhone/iPad (iOS/iPadOS 16.4 or later), first use **Add to Home Screen** for the short Safari guide, then open the installed app to enable notifications. Android and desktop browsers can enable push directly; the guide also explains installing Nightfeed as an app.
 
 Permission is requested only when you press **Enable on this device**. The default sends new-topic summaries at most every 15 minutes, with a maximum of 12 automatic notifications per device per local day. Choose new topics, updated topics, refresh failures, selected feeds, a 5/15/60-minute interval, a daily limit of 1–24, and optional quiet hours. Preferences and quiet hours use the timezone of the device when saved. Unchanged refreshes never alert; a failing feed alerts once until it recovers. Changes are grouped across feeds. During quiet hours or after the daily limit, pending events are held for up to 24 hours; older events expire rather than creating a backlog of alerts. **Send test** is an explicit exception to these preferences and is limited to once a minute. **Turn off** stops delivery for this device.
 
@@ -739,9 +739,13 @@ When a check fails, the list shows one line for that feed with a **Fix** button.
 
 The home page combines all stored feed items. Search titles, summaries and links, select feeds, and sort by newest, oldest, title or feed priority. Higher priority values sort first. The timeline shows 25 titles per page, counting related items as one, and feed detail pages show 25 items, with Previous/Next links. Max items still controls extraction per refresh and RSS output, not access to historical stored items. Dates reflect when Nightfeed discovered an item.
 
+Items open in the safe view. To open them on their original page instead, set **Settings → Open items in** to **Your browser**. The choice applies to that device.
+
+After a search, **Alert me about new matches** starts an alert for those words in every feed. Stop it from the same place or from **Settings → Alerts**.
+
 ## Calendar schedules and selector traversal
 
-An optional five-field cron expression overrides the refresh interval. Set the shared refresh schedule timezone in **Settings**, for example `America/Chicago`. Every feed uses that timezone; changing it updates existing calendar schedules. `0 */2 * * *` runs on every second hour; `0 9 * * mon-fri` runs at 9 AM on weekdays. Manual refreshes leave calendar times aligned. Clear the cron field to return to interval scheduling, or also set the interval to zero for manual-only refresh. Disabled feeds do not refresh. The scheduler checks every 30 seconds, so runs may start shortly after the scheduled minute. Displayed timestamps use your browser’s locale and current timezone, including when you travel. Settings timezone controls calendar scheduling, not date display. Email timestamps use UTC because email has no browser timezone. Cron calculation uses [croniter](https://github.com/pallets-eco/croniter).
+An optional five-field cron expression overrides the refresh interval. Set the shared time zone under **Settings → Email, time zone and address**, for example `America/Chicago`. Every feed uses that timezone; changing it updates existing calendar schedules. `0 */2 * * *` runs on every second hour; `0 9 * * mon-fri` runs at 9 AM on weekdays. Manual refreshes leave calendar times aligned. Clear the cron field to return to interval scheduling, or also set the interval to zero for manual-only refresh. Disabled feeds do not refresh. The scheduler checks every 30 seconds, so runs may start shortly after the scheduled minute. Displayed timestamps use your browser’s locale and current timezone, including when you travel. Settings timezone controls calendar scheduling, not date display. Email timestamps use UTC because email has no browser timezone. Cron calculation uses [croniter](https://github.com/pallets-eco/croniter).
 
 Title, link and summary selectors support CSS nth-child/nth-of-type selectors and traversal steps separated by `>>`. For example, `:scope >> parent` selects the item's parent, `.title >> parent >> a:nth-of-type(2)` selects the second anchor inside the title's parent, and repeated `parent` steps climb multiple levels. Preview these selectors before saving.
 
@@ -749,7 +753,7 @@ Manual refresh on feed detail pages stays on the page, shows a spinner, updates 
 
 ## Downloader integrations
 
-Use **Settings → Manage downloaders** to configure optional destinations for files downloaded through Open Safely. Each profile has a name, downloader type, server URL, credentials, file-extension routing, category preferences, and an optional custom button label.
+Use **Settings → Downloaders** to configure optional destinations for files downloaded through Open Safely. Each profile has a name, downloader type, server URL, credentials, file-extension routing, category preferences, and an optional custom button label.
 
 The server URL must be reachable from Nightfeed. In Docker, `localhost` refers to the Nightfeed container; use a service name such as `http://downloader:8080`, a LAN address, or a configured host gateway. Files are uploaded directly, so shared download directories are unnecessary.
 

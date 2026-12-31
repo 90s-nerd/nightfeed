@@ -46,7 +46,8 @@
 <header class="topbar list-header">
   <h1>{% if query %}{{ total }} {{ 'match' if total == 1 else 'matches' }}{% elif saved_only %}Saved{% elif feed %}{{ feed.feed_title }}{% elif new_total %}{{ words[new_total] if new_total < 10 else new_total }} new{% elif profiles %}All caught up{% else %}Welcome{% endif %}</h1>
   <p>{% if query %}For “{{ query }}”{% if saved_only %} in Saved{% elif feed %} in {{ feed.feed_title }}{% endif %}{% elif saved_only %}Kept until you remove them.{% elif not profiles %}Follow a site and its new items show up here.{% else %}{% if feed %}{{ new_total or 'Nothing' }} new. {% endif %}{% if checked_at %}Checked: {{ checked_at | human_datetime }}{% else %}Not checked yet.{% endif %}{% endif %}</p>
-  {% if feed %}<a class="list-action" href="/profiles/{{ feed.id }}?view=configuration">Feed settings</a>
+  {% if query %}{% set alert = alerts() | selectattr('state', 'equalto', 'active') | selectattr('config.terms', 'equalto', [query]) | first %}<button type="button" class="list-action" {% if alert %}data-alert-stop="{{ alert.id }}"{% else %}data-alert-query="{{ query }}"{% endif %}>{% if alert %}Stop alert{% else %}Alert me about new matches{% endif %}</button>
+  {% elif feed %}<a class="list-action" href="/profiles/{{ feed.id }}?view=configuration">Feed settings</a>
   {% elif not profiles %}<a class="btn btn-primary" href="/compose">Follow a site</a>
   {% elif new_total and not filtered and not selected %}<button type="button" class="list-action" data-topics-seen-all>Mark all seen</button>{% endif %}
 </header>

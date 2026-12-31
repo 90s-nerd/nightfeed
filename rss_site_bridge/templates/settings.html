@@ -3,46 +3,72 @@
 {% block title %}Settings · Nightfeed{% endblock %}
 
 {% block page_header %}
-<header class="topbar">
-  <div class="page-title">
-    <h1>Settings</h1>
-  </div>
-</header>
+<header class="topbar settings-column"><div class="page-title"><h1>Settings</h1></div></header>
 {% endblock %}
 
 {% block content %}
-<section class="surface section settings-account"><h2>Feeds and browsing</h2><p>Manage every feed, read refresh reports, or open any website safely.</p><div class="button-row"><a class="btn btn-secondary" href="/feeds">All feeds</a><a class="btn btn-secondary" href="/notifications">Notifications <span class="pill" data-unread-notifications aria-label="{{ g.unread_notification_count }} unread notifications" {% if not g.unread_notification_count %}hidden{% endif %}>{{ g.unread_notification_count }}</span></a><a class="btn btn-secondary" href="/safe-browser?return_to=/settings">Safe Browser</a></div></section>
-<section class="surface section settings-account"><h2>Tasks</h2><p>Watch for topics, choose delivery channels, and manage expiry.</p><div class="button-row"><a class="btn btn-secondary" href="/tasks">Manage tasks</a></div></section>
-<section class="surface section settings-account"><h2>AI assistant and MCP</h2><p>Configure chat, voice input, and access for external agents.</p><div class="button-row"><a class="btn btn-secondary" href="/settings/ai">Manage AI and MCP</a></div></section>
-<section class="surface section settings-account"><h2>Account and security</h2><p>Manage your profile, password, sign in and connected applications.</p><div class="button-row"><a class="btn btn-secondary" href="{{ url_for('auth.profile') }}">Manage profile</a><a class="btn btn-secondary" href="{{ url_for('auth.security') }}">Security settings</a> <a class="btn btn-secondary" href="{{ url_for('auth.api_keys') }}">API keys</a><form class="inline-form" method="post" action="{{ url_for('auth.logout') }}" data-auth-logout><input type="hidden" name="auth_csrf" value="{{ auth_csrf }}"><button class="btn btn-secondary" type="submit">Log out</button></form></div></section>
+<div class="settings-column">
+<div class="settings-notices">
+    {% if saved %}
+    <div class="settings-note success" role="status" data-transient-notice data-notice-query="saved">
+      <strong>Settings saved</strong>
 
+    </div>
+    {% endif %}
 
+    {% if test_sent %}
+    <div class="settings-note info" role="status" data-transient-notice data-notice-query="test_sent">
+      <strong>Test email sent</strong>
+      <p>A verification email was sent to {{ settings.smtp_to_email }} using the current SMTP settings.</p>
+    </div>
+    {% endif %}
 
-<section class="surface section appearance-panel" aria-labelledby="appearance-heading">
-  <h2 id="appearance-heading">Appearance</h2>
+  </div>
 
-  <div class="field"><div class="field-label"><label for="appearance">Color theme</label><details class="ui-hint"><summary aria-label="Help">?</summary><div class="ui-hint-content" id="appearance-help">System follows your device appearance. This preference applies on this device.</div></details></div><select id="appearance" data-appearance aria-describedby="appearance-help"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
-  <noscript>Enable JavaScript to save an appearance preference. Nightfeed follows your device appearance by default.</noscript>
+<section class="settings-group" aria-label="On this device">
+  <div class="settings-row"><div class="field-label"><label for="appearance">Theme</label><details class="ui-hint"><summary aria-label="Help with theme">?</summary><div class="ui-hint-content" id="appearance-help">System follows your device. The theme and where items open apply to this device only.</div></details></div><div class="field settings-choice"><select id="appearance" data-appearance aria-describedby="appearance-help"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></div></div>
+  <div class="settings-row"><label for="open-in">Open items in</label><div class="field settings-choice"><select id="open-in" data-open-in><option value="safe">Safe view</option><option value="browser">Your browser</option></select></div></div>
+  <noscript><p class="meta">Turn on JavaScript to change these.</p></noscript>
+  <details class="editor-disclosure settings-fold" id="notifications"><summary>Notifications on this device</summary>{% include 'components/push_settings.html' %}</details>
 </section>
-{% include 'components/push_settings.html' %}
+
+<section class="settings-group" aria-labelledby="alerts-heading"><h2 id="alerts-heading">Alerts</h2>
+  {% for alert in alerts() %}<div class="settings-row" data-alert-row><span>{{ alert.name }}<small>{% if alert.state == 'paused' %}Paused{% elif alert.config.mode == 'once' %}Tells you once{% else %}Tells you every time something new matches{% endif %}</small></span><button type="button" class="link-text settings-stop" data-alert-stop="{{ alert.id }}" aria-label="Stop {{ alert.name }}">Stop</button></div>
+  {% else %}<p class="settings-note-line">No alerts yet. Search for a title, then choose “Alert me”.</p>{% endfor %}
+  <a class="settings-row" href="/tasks"><span>All alerts and options</span></a>
+</section>
+
+<section class="settings-group" aria-labelledby="feeds-heading"><h2 id="feeds-heading">Feeds</h2>
+  <a class="settings-row" href="/feeds"><span>All feeds</span></a>
+  <a class="settings-row" href="/notifications"><span>Notifications <span class="pill" data-unread-notifications aria-label="{{ g.unread_notification_count }} unread notifications" {% if not g.unread_notification_count %}hidden{% endif %}>{{ g.unread_notification_count }}</span></span></a>
+  <a class="settings-row" href="/safe-browser?return_to=/settings"><span>Safe Browser</span><small>Open any website safely</small></a>
+  <a class="settings-row" href="/settings/downloaders"><span>Downloaders</span><small>Where downloads are sent</small></a>
+</section>
+
+<section class="settings-group" aria-labelledby="account-heading"><h2 id="account-heading">Account and connections</h2>
+  <a class="settings-row" href="{{ url_for('auth.profile') }}"><span>Profile</span></a>
+  <a class="settings-row" href="{{ url_for('auth.security') }}"><span>Security</span><small>Password, sign-in and sessions</small></a>
+  <a class="settings-row" href="/settings/ai"><span>Assistant</span><small>AI connection, voice and outside apps</small></a>
+  <a class="settings-row" href="{{ url_for('auth.api_keys') }}"><span>API keys</span></a>
+  <details class="editor-disclosure settings-fold" id="email" {% if error or test_error or test_sent %}open{% endif %}><summary>Email, time zone and address</summary>
 <form action="/settings" method="post" class="settings-shell" data-dirty-form data-returned-draft="{{ 'true' if error or test_error or test_sent else 'false' }}"><input type="hidden" name="auth_csrf" value="{{ auth_csrf }}">
   <section class="surface settings-frame">
     {% if error or test_error %}<div class="editor-errors" data-form-error tabindex="-1" role="alert"><h2>Check your settings</h2><p>{{ error or test_error }}</p></div>{% endif %}
     <div class="settings-sections">
       <section class="settings-section">
         <div class="settings-meta">
-          <h3>Scheduling and feed URLs</h3>
+          <h3>Time zone and address</h3>
 
         </div>
 
         <div class="settings-fields">
           <div class="settings-fields-two">
             <div class="field">
-              <div class="field-label"><label for="timezone_name">Refresh schedule timezone</label><details class="ui-hint"><summary aria-label="Help">?</summary><div class="ui-hint-content">Used for calendar schedules across all feeds. Displayed dates follow your device timezone.</div></details></div>
+              <div class="field-label"><label for="timezone_name">Time zone for set times</label><details class="ui-hint"><summary aria-label="Help">?</summary><div class="ui-hint-content">Used for calendar schedules across all feeds. Displayed dates follow your device timezone.</div></details></div>
               <input id="timezone_name" name="timezone_name" value="{{ settings.timezone_name }}" placeholder="America/Chicago" required>
             </div>
             <div class="field">
-              <div class="field-label"><label for="public_base_url">Public base URL</label><details class="ui-hint"><summary aria-label="Help">?</summary><div class="ui-hint-content">Leave blank unless feeds should be shared from a different hostname.</div></details></div>
+              <div class="field-label"><label for="public_base_url">Public address</label><details class="ui-hint"><summary aria-label="Help">?</summary><div class="ui-hint-content">Leave blank unless feeds should be shared from a different hostname.</div></details></div>
               <input id="public_base_url" name="public_base_url" value="{{ settings.public_base_url }}" placeholder="https://rss.example.com">
 
             </div>
@@ -52,7 +78,7 @@
 
       <section class="settings-section settings-section-wide">
         <div class="settings-meta">
-          <h3>Refresh notifications</h3>
+          <h3>Email</h3>
 
         </div>
 
@@ -60,7 +86,7 @@
           <div class="settings-toggle-row">
             <input class="settings-toggle-control" id="smtp_enabled" name="smtp_enabled" type="checkbox" value="1" {% if settings.smtp_enabled %}checked{% endif %}>
             <label class="settings-toggle-copy" for="smtp_enabled">
-              <strong>Enable SMTP notifications</strong>
+              <strong>Send email notifications</strong>
 
             </label>
           </div>
@@ -122,25 +148,12 @@
     </div>
   </section>
 
-  <div class="settings-notices">
-    {% if saved %}
-    <div class="settings-note success" role="status" data-transient-notice data-notice-query="saved">
-      <strong>Settings saved</strong>
-
-    </div>
-    {% endif %}
-
-    {% if test_sent %}
-    <div class="settings-note info" role="status" data-transient-notice data-notice-query="test_sent">
-      <strong>Test email sent</strong>
-      <p>A verification email was sent to {{ settings.smtp_to_email }} using the current SMTP settings.</p>
-    </div>
-    {% endif %}
-
-  </div>
 </form>
-<section class="surface section settings-downloaders"><div class="section-head"><div><h2>Downloaders</h2></div><a class="btn btn-secondary" href="/settings/downloaders">Manage downloaders</a></div></section>
+  </details>
+  <form method="post" action="{{ url_for('auth.logout') }}" data-auth-logout><input type="hidden" name="auth_csrf" value="{{ auth_csrf }}"><button class="settings-row settings-logout" type="submit">Log out</button></form>
+</section>
 <footer class="settings-version meta" aria-label="Application version">Nightfeed · Version {{ app_version }}</footer>
+</div>
 {% include 'components/unsaved_dialog.html' %}
 <script>
   const smtpToggle = document.getElementById("smtp_enabled");

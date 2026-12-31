@@ -54,6 +54,27 @@ main:has(.feed-problem-full) .topbar-actions:has(#refresh-feed) { display: none;
 .feed-problem-full .button-row { margin-top: 14px; }
 .feed-problem-full details { margin-top: 12px; font-size: 14px; color: var(--nf-secondary); }
 .feed-problem-full summary { min-height: 32px; display: inline-flex; align-items: center; cursor: pointer; }
+.settings-column { max-width: 680px; }
+.settings-group { margin: 0 0 32px; }
+.settings-group > h2 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--nf-secondary); }
+.settings-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 60px; box-sizing: border-box; padding: 8px 0; border: 0; border-bottom: 1px solid var(--nf-border); background: none; color: var(--nf-text); font: inherit; font-size: 16px; line-height: 22px; text-align: left; text-decoration: none; }
+.settings-row > span { min-width: 0; overflow-wrap: anywhere; }
+.settings-row small { color: var(--nf-secondary); font-size: 14px; line-height: 20px; }
+.settings-row > span small { display: block; }
+.settings-row > small { text-align: right; }
+.settings-row .settings-choice { flex: none; width: 170px; margin: 0; }
+a.settings-row:hover, .settings-logout:hover { color: var(--nf-primary); }
+.settings-stop { min-height: 44px; padding: 0 4px; border: 0; background: none; font: inherit; cursor: pointer; }
+.settings-logout { cursor: pointer; }
+.settings-note-line { margin: 0; padding: 16px 0; border-bottom: 1px solid var(--nf-border); color: var(--nf-secondary); font-size: 15px; line-height: 22px; }
+.settings-column .settings-fold { margin: 0; padding: 0; border: 0; border-bottom: 1px solid var(--nf-border); }
+.settings-fold > summary { min-height: 60px; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; font-size: 16px; font-weight: 400; list-style: none; cursor: pointer; }
+.settings-fold > summary::-webkit-details-marker { display: none; }
+.settings-fold > summary::after { content: ""; flex: none; width: 8px; height: 8px; margin-right: 6px; border: solid var(--nf-secondary); border-width: 0 1.7px 1.7px 0; transform: rotate(45deg); }
+.settings-fold[open] > summary::after { transform: rotate(225deg); }
+.settings-fold .push-settings { padding: 4px 0 24px; }
+.settings-fold .settings-frame { padding: 4px 0 24px; border: 0; background: none; box-shadow: none; }
+.settings-fold .settings-section { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .follow-column { max-width: 620px; }
 .follow-items { list-style: none; margin: 0; padding: 0; }
 .follow-items li { padding: 12px 0; border-bottom: 1px solid var(--nf-border); font-size: 16px; line-height: 22px; font-weight: 600; overflow-wrap: anywhere; }
