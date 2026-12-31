@@ -213,27 +213,7 @@
 .account-page .key-card p,.key-usage { overflow-wrap:anywhere; }
 .key-usage summary { cursor:pointer; color:var(--nf-primary); }
 .key-usage p { padding-top:12px; font-size:14px; }
-.account-menu { position:relative; margin-top:24px; padding-top:16px; border-top:1px solid var(--nf-border); }
-.account-menu > summary { display:flex; align-items:center; gap:10px; padding:8px; min-height:44px; border-radius:12px; cursor:pointer; list-style:none; }
-.account-menu > summary::-webkit-details-marker { display:none; }
-.account-menu > summary:hover,.account-menu[open] > summary { background:var(--nf-hover); }
-.account-avatar { width:36px; height:36px; flex-shrink:0; border-radius:50%; background:var(--nf-selected); color:var(--nf-onSelected); display:grid; place-items:center; font-weight:600; }
-.account-identity { display:grid; min-width:0; }
-.account-identity strong { font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.account-identity small { font-size:12px; color:var(--nf-secondary); }
-.account-chevron { margin-left:auto; width:18px; height:18px; flex-shrink:0; color:var(--nf-secondary); transition:transform .15s ease; }
-.account-menu[open] .account-chevron { transform:rotate(180deg); }
-@media(prefers-reduced-motion:reduce) { .account-chevron { transition:none; } }
-.account-dropdown { display:grid; gap:4px; padding:8px; margin-top:6px; border:1px solid var(--nf-border); border-radius:12px; background:var(--nf-surface); box-shadow:0 8px 24px var(--nf-shadow); }
-.account-menu:not([open]) .account-dropdown { display:none; }
-.account-dropdown a,.account-dropdown button { display:block; width:100%; text-align:left; font:inherit; font-size:14px; color:var(--nf-text); padding:10px; min-height:44px; border:0; border-radius:8px; background:transparent; text-decoration:none; cursor:pointer; }
-.account-dropdown a:hover,.account-dropdown button:hover { background:var(--nf-hover); }
-.account-dropdown form { margin:0; }
 @media(max-width:767px) {
- .account-menu { position:fixed; top:calc(10px + env(safe-area-inset-top)); right:max(16px,env(safe-area-inset-right)); z-index:61; margin:0; padding:0; border:0; }
- .account-menu > summary { padding:4px; }
- .account-menu .account-identity,.account-menu .account-chevron { display:none; }
- .account-dropdown { position:absolute; right:0; width:200px; }
  .account-page { gap:20px; }
  .security-page .security-form fieldset { grid-template-columns:minmax(0,1fr); }
  .account-page h1 { font-size:24px; line-height:32px; }

@@ -154,7 +154,8 @@ class NotificationReportTests(unittest.TestCase):
         self.assertEqual(2, count_unread_notifications(self.db))
         response = self.client.get(f'/notifications/{first.id}')
         soup = BeautifulSoup(response.data, 'html.parser')
-        self.assertEqual('1', soup.select_one('[data-unread-notifications]').get_text(strip=True))
+        settings = BeautifulSoup(self.client.get('/settings').data, 'html.parser')
+        self.assertEqual('1', settings.select_one('[data-unread-notifications]').get_text(strip=True))
         self.assertNotIn('Mark read', soup.select_one('.refresh-report').get_text())
         notifications = {item.id: item for item in list_notifications(self.db)}
         read_at = notifications[first.id].read_at

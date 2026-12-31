@@ -61,17 +61,16 @@ def run():
                     ctx=browser.new_context(timezone_id=timezone,locale='en-US',viewport={'width':1440,'height':1000})
                     page=ctx.new_page(); authenticate_page(page, app, origin); page.on('pageerror',lambda e: errors.append(str(e)))
                     page.goto(origin+'/')
-                    expect(page.locator('time').first).to_contain_text(expected)
+                    expect(page.locator('.topic-time').first).to_contain_text(expected)
                     assert not page.get_by_role('link',name='Create feed',exact=True).count()
                     assert not page.get_by_role('button',name='Apply filters').count()
                     row=page.locator('.item-card').first; before=row.bounding_box(); row.hover(); page.wait_for_timeout(200)
                     assert row.bounding_box()==before
-                    assert page.locator('.item-card h3 .external-icon').count()==1
-                    assert page.locator('.safe-link .privacy-icon').count()==1
-                    assert page.locator('.safe-link').evaluate("el => getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(el).borderWidth === '0px'")
+                    assert page.locator('.item-card .topic-original').get_attribute('target')=='_blank'
+                    assert page.locator('.topic-original svg').count()==1
                     assert page.locator('a').evaluate_all("links => links.every(link => !getComputedStyle(link).textDecorationLine.includes('underline'))")
-                    page.locator('.safe-link').hover()
-                    assert page.locator('.safe-link').evaluate("el => !getComputedStyle(el).textDecorationLine.includes('underline')")
+                    page.locator('.topic-link').hover()
+                    assert page.locator('.topic-link').evaluate("el => !getComputedStyle(el).textDecorationLine.includes('underline')")
                     # Observe real submit events without navigation to distinguish immediate changes from debounce.
                     page.evaluate("""() => {
                         window.searchSubmissions = [];
@@ -99,7 +98,8 @@ def run():
                     page.locator('.reading-filters summary').click()
                     page.locator('#sort').select_option('title'); page.wait_for_url('**/*sort=title*')
                     page.goto(origin+'/feeds'); feed_bounds=page.locator('.topbar').bounding_box()
-                    assert feed_bounds['x']==timeline_bounds['x'] and feed_bounds['width']==timeline_bounds['width']
+                    # The reading list keeps a shorter line than the management pages.
+                    assert feed_bounds['x']<=timeline_bounds['x'] and feed_bounds['width']>=timeline_bounds['width']
                     expect(page.locator('[data-feed-more]')).to_have_text('⋮')
                     page.goto(origin+f'/profiles/{profile.id}?view=rss'); assert not page.locator('.xml-output').count()
                     assert page.get_by_role('link',name='Open raw XML').get_attribute('target')=='_blank'
@@ -107,11 +107,11 @@ def run():
                     ctx.close()
                 ctx=browser.new_context(locale='en-US',viewport={'width':1440,'height':1000}); page=ctx.new_page(); authenticate_page(page, app, origin)
                 cdp=ctx.new_cdp_session(page); cdp.send('Emulation.setTimezoneOverride', {'timezoneId':'America/Chicago'})
-                page.goto(origin+'/'); expect(page.locator('time').first).to_contain_text('07:00 AM')
+                page.goto(origin+'/'); expect(page.locator('.topic-time').first).to_contain_text('07:00 AM')
                 cdp.send('Emulation.setTimezoneOverride', {'timezoneId':''})
                 cdp.send('Emulation.setTimezoneOverride', {'timezoneId':'Asia/Tokyo'})
                 page.evaluate("window.dispatchEvent(new Event('focus'))")
-                expect(page.locator('time').first).to_contain_text('09:00 PM')
+                expect(page.locator('.topic-time').first).to_contain_text('09:00 PM')
                 page.on('pageerror',lambda e: errors.append(str(e)))
                 page.goto(origin+'/settings')
                 page.locator('#timezone_name').fill('America/Chicago')

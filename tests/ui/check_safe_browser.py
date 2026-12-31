@@ -112,7 +112,7 @@ with TemporaryDirectory() as temp, patch.object(Page, 'route', fixture_route), p
                 errors = []
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 authenticate_page(page, app, origin)
-                page.goto(origin)
+                page.goto(origin + '/settings')
                 expect(page.get_by_role('link', name='Safe Browser', exact=True)).to_be_visible()
                 assert not page.evaluate('document.documentElement.scrollWidth > innerWidth + 1')
                 page.get_by_role('link', name='Safe Browser', exact=True).click()
@@ -379,7 +379,7 @@ with TemporaryDirectory() as temp, patch.object(Page, 'route', fixture_route), p
                 page.screenshot(path=str(ROOT / f'.test-preview/safe-browser-enter-recovery-{width}.png'))
                 page.once('dialog', lambda dialog: dialog.accept())
                 page.get_by_role('button', name='Close session', exact=True).click()
-                expect(page).to_have_url(origin + '/', timeout=15000)
+                expect(page).to_have_url(origin + '/settings', timeout=15000)
                 assert not errors, errors
                 context.close()
             browser.close()

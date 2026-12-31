@@ -954,10 +954,18 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     register_tasks(app)
     topic_signer = URLSafeTimedSerializer(encryption_key(Path(app.config["DATABASE_PATH"])), salt="nightfeed-topic-seen")
     view_signer = URLSafeTimedSerializer(encryption_key(Path(app.config["DATABASE_PATH"])), salt="nightfeed-timeline-view")
+    undo_signer = URLSafeTimedSerializer(encryption_key(Path(app.config["DATABASE_PATH"])), salt="nightfeed-topic-seen-undo")
 
     @app.context_processor
     def topic_context():
         return {"topic_csrf": topic_signer.dumps("seen")}
+
+    @app.context_processor
+    def navigation_context():
+        # Called only by signed-in pages, so sign-in screens never read feed names.
+        return {"navigation": lambda: navigation_summary(Path(app.config["DATABASE_PATH"]))}
+
+    app.add_template_filter(topic_label, "topic_label")
 
     @app.post("/api/topics/seen")
     def topics_seen_route():
@@ -1013,10 +1021,31 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             return jsonify(error="Reload the timeline to mark topics seen."), 403
         if not same_origin():
             return jsonify(error="Cross-origin requests are not allowed."), 403
+        # The exact timestamp identifies this action, so Undo restores only what it changed.
+        marked_at = datetime.now(timezone.utc).isoformat(timespec="microseconds")
         with closing(connect_db(Path(app.config["DATABASE_PATH"]))) as conn:
-            count = conn.execute("UPDATE feed_items SET seen_at = ? WHERE seen_at IS NULL AND id <= ?", (utcnow_text(), view["ceiling"])).rowcount
+            count = conn.execute("UPDATE feed_items SET seen_at = ? WHERE seen_at IS NULL AND id <= ?", (marked_at, view["ceiling"])).rowcount
             conn.commit()
-        return jsonify(seen=count)
+        return jsonify(seen=count, undo=undo_signer.dumps(marked_at))
+
+    @app.post("/api/topics/seen-all/undo")
+    def topics_seen_all_undo_route():
+        try:
+            if topic_signer.loads(request.headers.get("X-CSRF-Token", ""), max_age=86400) != "seen":
+                raise BadSignature("Invalid token")
+            payload = request.get_json(silent=True)
+            token = payload.get("undo", "") if isinstance(payload, dict) else ""
+            if not isinstance(token, str):
+                raise BadSignature("Invalid undo")
+            marked_at = undo_signer.loads(token, max_age=600)
+        except BadSignature:
+            return jsonify(error="This can no longer be undone."), 403
+        if not same_origin():
+            return jsonify(error="Cross-origin requests are not allowed."), 403
+        with closing(connect_db(Path(app.config["DATABASE_PATH"]))) as conn:
+            count = conn.execute("UPDATE feed_items SET seen_at = NULL WHERE seen_at = ?", (marked_at,)).rowcount
+            conn.commit()
+        return jsonify(restored=count)
     if app.config.get("START_SCHEDULER") and not app.config.get("TESTING"):
         ensure_scheduler(app)
     log_event(
@@ -1321,7 +1350,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             params.extend([query] * 3)
         source = " FROM feed_items i JOIN profiles p ON p.id=i.profile_id" + where
         with closing(connect_db(db_path)) as conn:
-            total = conn.execute("SELECT COUNT(*)" + source, params).fetchone()[0]
+            total, new_total = conn.execute("SELECT COUNT(*), COALESCE(SUM(i.seen_at IS NULL OR i.seen_at >= ?), 0)" + source, [view["started_at"], *params]).fetchone()
             page = pagination_page(total)
             items = conn.execute("SELECT i.*, p.feed_title, p.priority, (i.seen_at IS NULL OR i.seen_at >= ?) AS is_new" + source + " ORDER BY " + orders[sort] + " LIMIT 25 OFFSET ?", [view["started_at"], *params, (page - 1) * 25]).fetchall()
         items = [dict(item) for item in items]
@@ -1330,7 +1359,11 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             item["topic_changes"] = json.loads(item["changes_json"])
         def page_url(number):
             return url_for("timeline", q=query, sort=sort, feed=selected, page=number, browse=view_token, new_only="1" if new_only else None, saved_only="1" if saved_only else None)
-        return render_template("timeline.html", profiles=profiles, items=items, selected=selected, query=query, sort=sort, total=total, page=page, pages=max(1, (total + 24)//25), page_url=page_url, browse=view_token, new_only=new_only, saved_only=saved_only)
+        scope = [profile for profile in profiles if not selected or profile.id in selected]
+        upcoming = [due for due in map(get_next_refresh_at, scope) if due]
+        return render_template("timeline.html", scope=scope, new_total=new_total,
+                               checked_at=max((profile.last_refreshed_at for profile in scope if profile.last_refreshed_at), default=None),
+                               next_check=min(upcoming, default=None), profiles=profiles, items=items, selected=selected, query=query, sort=sort, total=total, page=page, pages=max(1, (total + 24)//25), page_url=page_url, browse=view_token, new_only=new_only, saved_only=saved_only)
 
     @app.get("/notifications")
     def notifications_route() -> str:
@@ -1779,7 +1812,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         if "\\" in value or any(ord(char) < 32 for char in value):
             return fallback
         parsed = urlparse(value)
-        allowed = parsed.path in {"/", "/feeds", fallback}
+        allowed = parsed.path in {"/", "/feeds", fallback} or (profile_id is None and parsed.path == "/settings")
         if profile_id is not None and re.fullmatch(r"/notifications/[1-9]\d*", parsed.path):
             notification = get_notification(Path(app.config["DATABASE_PATH"]), int(parsed.path.rsplit("/", 1)[-1]))
             allowed = notification is not None and notification.profile_id == profile_id
@@ -3542,6 +3575,41 @@ def list_profiles(db_path: Path) -> list[StoredProfile]:
             """
         ).fetchall()
     return [profile_from_row(row) for row in rows]
+
+
+def navigation_summary(db_path: Path) -> dict[str, Any]:
+    with closing(connect_db(db_path)) as conn:
+        rows = conn.execute(
+            """
+            SELECT p.id, p.feed_title, p.active, p.last_status,
+                   (SELECT COUNT(*) FROM feed_items fi WHERE fi.profile_id = p.id AND fi.seen_at IS NULL) AS new_count
+            FROM profiles p
+            ORDER BY p.created_at DESC
+            """
+        ).fetchall()
+        saved = conn.execute("SELECT COUNT(*) FROM feed_items WHERE saved_at IS NOT NULL").fetchone()[0]
+    feeds = [dict(row) for row in rows]
+    return {"feeds": feeds, "new_count": sum(feed["new_count"] for feed in feeds), "saved_count": saved}
+
+
+RELEASE_TITLE = re.compile(r"^(?P<name>[^\[\]]*?\S)\s*\((?P<year>(?:19|20)\d{2})\)\s*(?P<rest>.+)$", re.DOTALL)
+RELEASE_QUALITY = re.compile(r"(?<![A-Za-z0-9])(?:4K|(?:2160|1440|1080|720|576|480|360)p)(?![A-Za-z0-9])", re.IGNORECASE)
+RELEASE_LANGUAGES = {
+    "malayalam": "Malayalam", "mal": "Malayalam", "tamil": "Tamil", "tam": "Tamil", "telugu": "Telugu", "tel": "Telugu",
+    "hindi": "Hindi", "hin": "Hindi", "kannada": "Kannada", "kan": "Kannada", "english": "English", "eng": "English",
+    "french": "French", "fre": "French", "japanese": "Japanese", "jap": "Japanese", "korean": "Korean", "kor": "Korean",
+    "bengali": "Bengali", "marathi": "Marathi", "punjabi": "Punjabi", "spanish": "Spanish", "german": "German",
+}
+
+
+def topic_label(title: str) -> dict[str, str]:
+    """Split a release-style title into a short name and its details; leave any other title whole."""
+    match = RELEASE_TITLE.match(title.strip())
+    if not match or not RELEASE_QUALITY.search(match["rest"]):
+        return {"name": title, "details": ""}
+    languages = dict.fromkeys(RELEASE_LANGUAGES[word] for word in re.findall(r"[a-z]+", match["rest"].lower()) if word in RELEASE_LANGUAGES)
+    qualities = dict.fromkeys(value.upper() if value.lower() == "4k" else value.lower() for value in RELEASE_QUALITY.findall(match["rest"]))
+    return {"name": f"{match['name']} ({match['year']})", "details": " · ".join(filter(None, (", ".join(languages), ", ".join(qualities))))}
 
 
 def get_profile_by_id(db_path: Path, profile_id: int) -> StoredProfile | None:
