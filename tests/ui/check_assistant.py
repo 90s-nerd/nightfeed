@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import sys
+import time
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -39,6 +40,10 @@ def fake_complete(config, history, tools, system, on_delta=None):
         return dict(role='assistant',content='Would you like me to proceed with this basic feed setup now?',tool_calls=[])
     if text == 'yes, go ahead' and any(message.get('content')=='Would you like me to proceed with this basic feed setup now?' for message in history):
         return dict(role='assistant',content='',tool_calls=[dict(id='inspect-setup',type='function',function=dict(name='inspect_source',arguments=json.dumps(dict(source_url=CONFIG['source_url']))))])
+    if text == 'watch this':
+        for word in ('First ','second ','**third** ','fourth.'): on_delta(word);time.sleep(.5)
+        return dict(role='assistant',content='First second **third** fourth.',tool_calls=[])
+    if text == 'explain at length': return dict(role='assistant',content='\n\n'.join(f'Paragraph {n}.' for n in range(60)),tool_calls=[])
     if text == 'break': raise RuntimeError('provider down')
     if text == 'skip betas':
         return dict(role='assistant',content='',tool_calls=[dict(id='skip-betas',type='function',function=dict(name='propose_feed_change',arguments=json.dumps(dict(feed_id=1,config=dict(exclude_filter_rules='beta')))))])
@@ -110,13 +115,13 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
                 page.get_by_role('button', name='Open Nightfeed assistant').click()
                 expect(page.locator('[data-assistant-panel]')).to_be_visible()
                 page.get_by_label('Message',exact=True).fill('Help me set up a feed');page.get_by_role('button',name='Send message').click()
-                expect(page.get_by_text('Would you like me to proceed with this basic feed setup now?',exact=True)).to_be_visible()
+                expect(page.locator('.assistant-message').get_by_text('Would you like me to proceed with this basic feed setup now?',exact=True)).to_be_visible()
                 page.reload()
                 expect(page.locator('[data-assistant-panel]')).to_be_visible()
                 expect(page.get_by_role('button',name='No, leave it',exact=True)).to_be_visible()
                 page.screenshot(path=str(ROOT / '.test-preview/assistant-choices-desktop.png'))
                 page.get_by_role('button',name='Yes, go ahead',exact=True).click()
-                expect(page.get_by_text('I inspected the listing. What should we call the feed?',exact=True)).to_be_visible()
+                expect(page.locator('.assistant-message').get_by_text('I inspected the listing. What should we call the feed?',exact=True)).to_be_visible()
                 expect(page.locator('[data-assistant-messages]')).not_to_contain_text('There is no active proposal')
                 expect(page.locator('.assistant-proposal')).to_have_count(0)
                 menu(page,'New chat')
@@ -190,7 +195,7 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
                 expect(page.locator('[data-context-usage]')).to_contain_text('Estimated $0.001000')
                 page.get_by_label('More options',exact=True).click()
                 page.get_by_label('Message',exact=True).fill('Who is the US president?');page.get_by_role('button',name='Send message').click()
-                expect(page.get_by_text(ai.scope.REDIRECT,exact=True)).to_be_visible()
+                expect(page.locator('.assistant-message').get_by_text(ai.scope.REDIRECT,exact=True)).to_be_visible()
                 expect(page.locator('.assistant-proposal')).to_have_count(0)
                 page.get_by_label('Message',exact=True).fill('Search my saved Linux content');page.get_by_role('button',name='Send message').click()
                 expect(page.locator('[data-assistant-stop]')).to_be_hidden()
@@ -297,6 +302,28 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
                 expect(page.locator('[data-assistant-stop]')).to_be_hidden()
                 expect(page.get_by_role('button',name='Try again',exact=True)).to_have_count(1)
                 expect(page.locator('[data-role=user]')).to_have_count(2)
+                # Live text stays in the folded Activity; the answer appears once and never changes.
+                page.evaluate('''() => { window.replies=[]; new MutationObserver(() => {
+                  const now=[...document.querySelectorAll('.assistant-message[data-role=assistant]')].map(el=>el.innerHTML).join('|');
+                  if (now!==window.replies.at(-1)) window.replies.push(now);
+                }).observe(document.querySelector('[data-assistant-messages]'),{childList:true,subtree:true,characterData:true}); }''')
+                before=page.locator('.assistant-message[data-role=assistant]').count()
+                composer.fill('Watch this');composer.press('Enter')
+                activity=page.locator('.assistant-message[data-role=user] ~ .assistant-activity').last
+                expect(activity).to_contain_text('First')
+                expect(activity).not_to_have_attribute('open','')
+                assert page.locator('.assistant-message[data-role=assistant]').count() == before
+                activity.locator('summary').click()
+                expect(activity.locator('p')).to_have_text('First second **third**')
+                expect(page.locator('[data-assistant-stop]')).to_be_hidden()
+                expect(activity).to_have_attribute('open','');expect(activity).to_contain_text('Wrote the answer')
+                expect(page.locator('.assistant-message[data-role=assistant]').last.locator('strong')).to_have_text('third')
+                assert len(page.evaluate('replies')) <= 2, page.evaluate('replies')
+                # A long answer starts at its first line.
+                composer.fill('Explain at length');composer.press('Enter')
+                expect(page.locator('[data-assistant-stop]')).to_be_hidden()
+                expect(page.get_by_text('Paragraph 0.',exact=True)).to_be_in_viewport()
+                expect(page.get_by_role('button',name='Jump to latest',exact=True)).to_be_visible()
                 # Items can be saved inside the answer.
                 composer.fill('Show items in this feed');composer.press('Enter')
                 save=page.locator('.assistant-panel').get_by_role('button',name='Save',exact=False).first

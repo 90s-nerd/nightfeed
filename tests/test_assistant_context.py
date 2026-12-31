@@ -52,7 +52,9 @@ class ContextTests(unittest.TestCase):
             reply('', call('propose_feed_change', feed_id=feed.id, config=dict(title_selector='article a')))])
         self.assertIn('Would you like me to propose the change?', complete.call_args.args[3])
         self.assertEqual([v['kind'] for k, v in events if k == 'card'], ['draft'])
-        self.assertNotIn('Would you like me', json.dumps(history))
+        # The discarded reply stays readable in Activity and never reaches the conversation.
+        self.assertEqual(history[0]['_activity'][0]['label'], 'Draft, not used')
+        self.assertNotIn('Would you like me', json.dumps([{key: value for key, value in item.items() if key != '_activity'} for item in history]))
         self.assertEqual(core.get_profile_by_id(self.db, feed.id).title_selector, 'a')  # Still needs Approve.
 
     def test_repeated_permission_question_is_bounded_and_answered_with_buttons(self):
