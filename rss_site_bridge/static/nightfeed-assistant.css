@@ -39,3 +39,15 @@ body.assistant-open .app-shell{padding-right:460px}.assistant-composer [aria-pre
 .assistant-activity li strong{font-weight:600}
 .assistant-activity li small{margin-left:8px}
 .assistant-activity li p{margin:4px 0 0;white-space:pre-wrap}
+
+/* Some phones put the camera and status area in a top corner beside the page (iPhone Duo: top right).
+   Keep every control in the top rows clear of it, whichever side it is on. */
+.assistant-header{padding-top:calc(18px + env(safe-area-inset-top,0px))}
+.assistant-header,.assistant-tabs,.assistant-toolbar,.assistant-task-pane{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+@media(max-width:600px){.assistant-header{padding-top:calc(12px + env(safe-area-inset-top,0px))}}
+/* When the panel covers the page, close sits on the left so it stays reachable even if no inset is reported. */
+@media(max-width:1100px){.assistant-header{justify-content:flex-start;gap:8px}.assistant-header [data-assistant-close]{order:-1;margin-left:-10px}}
+/* Messages and composer start below a corner cutout, so only short landscape screens need side insets there. */
+@media(max-height:500px){.assistant-messages,.assistant-composer{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}}
+/* The Enter / Shift + Enter hint only helps with a physical keyboard. */
+@media(max-width:600px),(pointer:coarse){.assistant-composer-note{display:none}}
