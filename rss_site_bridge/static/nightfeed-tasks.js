@@ -33,7 +33,7 @@
     const channels=choice('Notify me through',[['nightfeed','Nightfeed',true],...(opt.push_available||(pref.channels||[]).includes('push')?[['push','Push · '+opt.push_label]]:[]),...(opt.email_available?[['email','Email']]:[])],pref.channels||['nightfeed'],true);
     if(opt.email_available)channels.group.append(el('small','Email: '+opt.email_recipient));
     if(opt.push_available)channels.group.append(el('small','Notifies all your registered devices, including devices added later. Each device’s quiet hours and daily limit apply.'));
-    if(!opt.push_available||!opt.email_available)channels.group.append(link('Configure additional delivery options','/settings'));
+    if(!opt.push_available||!opt.email_available)channels.group.append(link('Configure additional delivery options','/settings#notifications'));
     const expiry=choice('Watch until',[['none','No expiry'],['7','In 7 days'],['30','In 30 days'],['custom','Choose date and time']],pref.expires_at?'custom':'none');
     const expires=field('Expiry date and time',pref.expires_at?(typeof pref.expires_at==='string'&&!/[Z+]|-\d\d:\d\d$/.test(pref.expires_at.slice(10))?pref.expires_at.slice(0,16):localDate(typeof pref.expires_at==='number'?pref.expires_at:Date.parse(pref.expires_at)/1000,opt.timezone)):'','datetime-local');expires.parentElement.hidden=expiry.value()!=='custom';expiry.inputs.forEach(i=>i.addEventListener('change',()=>{expires.parentElement.hidden=expiry.value()!=='custom';expires.required=expiry.value()==='custom';}));
     expiry.group.append(el('small',`Uses ${opt.timezone}. Expired tasks are archived automatically.`));

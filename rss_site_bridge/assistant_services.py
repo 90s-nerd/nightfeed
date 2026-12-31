@@ -5,6 +5,7 @@ from contextlib import closing
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
+import difflib
 import hashlib
 import json
 import math
@@ -23,9 +24,9 @@ from . import assistant_undo as undo
 
 HELP = [
     dict(title='Feeds and RSS', url='/feeds', text='A Nightfeed feed is a saved extraction setup for a website listing page. On refresh, it extracts titles, links and optional summaries using selectors and title filters, stores items in the timeline and publishes RSS for feed readers. RSS is a standard format for following updates. Refresh intervals or cron determine when automatic checks happen; manual-only feeds refresh when requested.'),
-    dict(title='Topic watch tasks', url='/tasks', text='Ask the assistant to notify you when a topic arrives, or create a task in Settings → Tasks. Choose title phrases, all or selected feeds, every new match or once, and optional expiry. Flexible matching covers spacing and punctuation variants. Nightfeed alerts are always included; push notifies all enabled devices registered to your account, including devices added later, respecting per-device quiet hours and daily limits; email requires SMTP. Watches check newly stored items on successful refresh, not old items or external web searches. Pause, edit, archive and inspect matching and delivery history in the assistant Tasks tab or /tasks. Expired watches archive automatically; queued deliveries from earlier matches still retry independently. No background AI calls are used.'),
-    dict(title='Timezone', url='/settings#timezone_name', text='Settings → Scheduling and feed URLs → Refresh schedule timezone. This changes calendar schedules across ALL feeds. Displayed dates follow your device timezone. Use an IANA name such as America/Chicago.'),
-    dict(title='Creating and editing feeds', url='/compose', text='Provide a listing-page URL and a feed name. Select repeating items, titles and links, then preview. :scope selects the item itself; >> parent walks to its parent. HTTP fetching is the default; browser fetching requires Playwright and Chromium.'),
+    dict(title='Topic watch tasks', url='/tasks', text='Ask the assistant to notify you when a topic arrives, or search for it in the list and choose Alert me about new matches, or create one in Settings → Alerts → All alerts and options. Choose title phrases, all or selected feeds, every new match or once, and optional expiry. Flexible matching covers spacing and punctuation variants. Nightfeed alerts are always included; push notifies all enabled devices registered to your account, including devices added later, respecting per-device quiet hours and daily limits; email requires SMTP. Watches check newly stored items on successful refresh, not old items or external web searches. Pause, edit, archive and inspect matching and delivery history in the assistant Tasks tab or /tasks. Expired watches archive automatically; queued deliveries from earlier matches still retry independently. No background AI calls are used.'),
+    dict(title='Timezone', url='/settings#timezone_name', text='Settings → Email, time zone and address → Time zone for set times. This changes calendar schedules across ALL feeds. Displayed dates follow your device timezone. Use an IANA name such as America/Chicago.'),
+    dict(title='Creating and editing feeds', url='/compose', text='Choose Follow a site and paste the address of a page that lists items. Nightfeed finds the list, shows its titles, and adds the feed. If they look wrong, pick another list it found, ask the assistant, or use Set it up by hand. By hand: provide a listing-page URL and a feed name, select repeating items, titles and links, then preview. :scope selects the item itself; >> parent walks to its parent. HTTP fetching is the default; browser fetching requires Playwright and Chromium.'),
     dict(title='Filters', url='/feeds', text='Include and exclude rules match extracted titles. One rule per line; AND, OR, parentheses, quoted phrases and * / ? wildcards are supported. Exclusions apply after inclusions. Filters run during extraction, not as AI calls.'),
     dict(title='Schedules', url='/feeds', text='Refresh interval is 0–1440 minutes; 0 is manual only. A five-field cron schedule overrides the interval and uses the global schedule timezone. Max items is 1–100 and limits extraction and RSS output, not stored history.'),
     dict(title='Notifications', url='/settings', text='Configure SMTP under Settings for email refresh notifications. A feed can notify on successful refresh and selected failure categories. Success notifications describe refreshes, not a guaranteed notification for each new item. Browser push is separately configured in Settings and may require browser permission.'),
@@ -34,14 +35,21 @@ HELP = [
 ]
 HELP.extend([
     dict(title='Account and security', url='/settings/security', text='Manage account credentials and security in Settings. Keep passwords, recovery codes and API keys out of chat. Use Settings → API keys to create scoped credentials and revoke access. API-key feed restrictions apply to RSS and the existing API. MCP uses OAuth connections with your user access.'),
-    dict(title='Appearance and device preferences', url='/settings#appearance', text='Settings → Color theme selects system, light or dark for this device. Displayed dates use the device timezone. Browser push permissions are device-specific; enable them from Settings on the device receiving notifications.'),
-    dict(title='Email configuration', url='/settings', text='Settings → Email notifications configures SMTP host, port, username, password, TLS, sender and recipient. Configure credentials in Settings, not chat. Chat can propose non-secret email settings and preserve saved credentials. Use the email test in Settings to verify delivery.'),
+    dict(title='Appearance and device preferences', url='/settings#appearance', text='Settings → Theme selects system, light or dark for this device. Displayed dates use the device timezone. Browser push permissions are device-specific; enable them from Settings on the device receiving notifications.'),
+    dict(title='Email configuration', url='/settings#email', text='Settings → Email, time zone and address configures SMTP host, port, username, password, TLS, sender and recipient. Configure credentials in Settings, not chat. Chat can propose non-secret email settings and preserve saved credentials. Use the email test in Settings to verify delivery.'),
     dict(title='Feed URLs and RSS clients', url='/settings', text='Public base URL controls generated feed URLs behind reverse proxies. Each feed has an RSS URL for your reader. Configure the external HTTPS app address in Settings. Account API keys are scoped separately from feed URLs.'),
     dict(title='Safe browser requirements', url='/', text='Open a saved topic safely from its feed or ask chat to open a saved search result safely. This requires browser support installed on the server. The isolated view is for saved content; arbitrary URL browsing and general web search are not supported.'),
     dict(title='Downloaders', url='/settings/downloaders', text='Configure supported downloader connections in Settings → Downloaders. Connection credentials stay encrypted on the server. Send eligible stored content to a configured downloader from the item actions; inspect delivery status and connection tests in Settings.'),
     dict(title='Refresh troubleshooting', url='/feeds', text='Check feed status and last error. Empty previews usually mean selectors or title filters need adjustment. HTTP mode cannot render JavaScript; try browser mode if the site requires it. Browser mode requires Chromium. Check listing-page structure, network access and source availability before changing schedules.'),
-    dict(title='AI usage and audit history', url='/settings/ai/audit', text='Settings → AI and MCP → Audit history records chat requests, provider calls, transcription, tool calls and approvals including failures. Token counts depend on provider usage metadata. Configure USD prices per million tokens for cost estimates. Unknown usage or cost is unavailable, not zero. Audit history is separate from conversation history.'),
+    dict(title='AI usage and audit history', url='/settings/ai/audit', text='Settings → Assistant → Audit history records chat requests, provider calls, transcription, tool calls and approvals including failures. Token counts depend on provider usage metadata. Configure USD prices per million tokens for cost estimates. Unknown usage or cost is unavailable, not zero. Audit history is separate from conversation history.'),
     dict(title='Voice input', url='/settings/ai', text='Configure a compatible audio transcription endpoint separately from your chat provider. Tap the microphone button to dictate a message, then tap again to submit it. Recording stops after 60 seconds. Requires microphone permission and HTTPS or localhost. Close chat to cancel recording. The shortcut menu offers optional read-aloud replies using your device voice.'),
+])
+
+HELP.extend([
+    dict(title='Sessions and automatic sign-out', url='/settings/security', text='Settings → Security → Sessions. Maximum session duration is the longest you stay signed in, counted from sign-in even while you are active; then you sign in again. It is set in minutes, 5 to 43200 (30 days), 720 (12 hours) by default. Sign out after inactivity ends a session that has not been used for that many minutes, 1 to 1440, 30 by default. Whichever comes first applies. Saving security settings signs out your other sessions.'),
+    dict(title='Password lockout', url='/settings/security', text='Settings → Security → Password lockout. After the set number of failed password attempts (3 to 100, 5 by default) within the lockout duration / failure window, password sign in is blocked for that many minutes (15 by default). With Unlock automatically off, it stays locked until an owner who is still signed in presses Unlock password sign in, or the offline recovery command is used. Excluded IP addresses and networks bypass lockout, so list only networks you control. Active lockouts are shown on the same page.'),
+    dict(title='Trusted reverse proxy', url='/settings/security', text='Settings → Security → Trusted reverse proxy. List the address of a proxy in front of Nightfeed so the real client IP and original scheme are accepted from it. Client IP hops is how many proxies add an address; 0 ignores forwarded client IPs. Headers are ignored from any address that is not listed. Forwarded host headers are never trusted.'),
+    dict(title='Single sign-on with OpenID Connect', url='/settings/security', text='Settings → Security → OpenID Connect. Enable SSO, then enter the issuer URL, client ID and client secret from your provider, and register each allowed origin plus /auth/oidc/callback as a callback there. Save, then use Link owner SSO identity. After linking you can redirect to SSO automatically or disable the local login form. Keep your local password: NIGHTFEED_FORCE_LOGIN_FORM=1 on the server restores local sign in.'),
 ])
 
 TEXT = dict(type='string', maxLength=2000)
@@ -84,7 +92,7 @@ TOOLS = [
     tool('count_notifications', 'Count matching notifications without listing them. Never confuse them with unread topics.', {'status':dict(type='string',enum=['all','unread','read']), 'feed_id':ID,'query':TEXT}),
     tool('list_notifications', 'List notifications without marking read. Exact totals and next_arguments support all pages.', {'status':dict(type='string', enum=['all','unread','read']), 'feed_id':ID,'query':TEXT,**queries.PAGING}),
     tool('get_notification', 'Read a notification without marking it read.', {'notification_id':ID}, ['notification_id']),
-    tool('propose_notification_action', 'Prepare marking notifications read or deletion for user approval. Snapshot only existing matching notifications. Never treat unread topics as notifications.', {'action':dict(type='string', enum=['mark_read','mark_all_read','delete','delete_read']), 'notification_id':ID, 'feed_id':ID}, ['action'], 'app:write'),
+    tool('propose_notification_action', 'Prepare marking notifications read or deletion for user approval. delete_all covers unread and read notifications; delete_read keeps unread ones; both accept a feed_id. Snapshot only existing matching notifications. Never treat unread topics as notifications.', {'action':dict(type='string', enum=['mark_read','mark_all_read','delete','delete_read','delete_all']), 'notification_id':ID, 'feed_id':ID}, ['action'], 'app:write'),
     tool('get_topic', 'Read an accessible saved topic and its seen/saved state, without changing it.', {'item_id':ID}, ['item_id']),
     tool('propose_topic_action', 'Prepare saving/removing a saved topic or marking one/all unread timeline topics read. Does not affect notifications.', {'action':dict(type='string', enum=['save','unsave','mark_read','mark_all_read']), 'item_id':ID, 'feed_id':ID}, ['action'], 'app:write'),
     tool('list_feeds', 'List accessible feeds with exact total_count and next_arguments, refresh health, next refresh and RSS URLs. Filter active/paused or health.', {'query':TEXT,'active':dict(type='boolean'),'status':dict(type='string',enum=['ok','error','idle','disabled']),'limit':queries.PAGING['limit'],'offset':queries.PAGING['offset']}),
@@ -375,7 +383,8 @@ class Services:
             if not rows: raise ValueError('No matching notifications to change.')
             if len(rows)>5000: raise ValueError('Too many notifications. Choose a feed or individual notification.')
             impact = f"{'Mark read' if action.startswith('mark') else 'Delete permanently'}: {len(rows)} notifications. Notifications arriving later are excluded."
-            return self.draft('notifications', dict(action=action, count=len(rows), items=[dict(id=r['id'], title=r['title']) for r in rows[:3]], _notification_ids=[r['id'] for r in rows], impact=impact), permission='app:write')
+            feed = core.get_profile_by_id(self.db, arguments['feed_id']) if arguments.get('feed_id') else None
+            return self.draft('notifications', dict(action=action, count=len(rows), unread=sum(not r['read_at'] for r in rows), feed_title=feed.feed_title if feed else '', items=[dict(id=r['id'], title=r['title']) for r in rows[:3]], _notification_ids=[r['id'] for r in rows], impact=impact), permission='app:write')
         if name == 'get_topic':
             clause, values = self.scope_clause('i')
             with closing(core.connect_db(self.db)) as conn:
@@ -416,12 +425,15 @@ class Services:
             return profile_data(self.feed(arguments['feed_id']))
         if name == 'search_help':
             words = set(re.findall(r'[\w]+', arguments['query'].casefold())) - {'the','a','an','to','how','can','i','my','what','where','do','is','in','on','for','of','and','it','me','change'}
+            # A misspelled word still finds its article; unknown words change nothing.
+            vocabulary = {word for h in HELP for word in re.findall(r'[\w]+', (h['title']+' '+h['text']).casefold()) if len(word) > 3}
+            words = {word if word in vocabulary or len(word) < 5 else next(iter(difflib.get_close_matches(word, vocabulary, 1, .8)), word) for word in words}
             def score(article):
                 title = set(re.findall(r'[\w]+', article['title'].casefold()))
                 body = set(re.findall(r'[\w]+', article['text'].casefold()))
                 return sum((3 if word in title else 1) * math.log(1 + len(HELP)/sum(word in (h['title']+' '+h['text']).casefold() for h in HELP)) for word in words if word in title or word in body)
             ranked = sorted(((score(h),h) for h in HELP), key=lambda pair:pair[0], reverse=True)
-            return {'articles': [h for weight,h in ranked[:3] if weight > 0], 'help_topics': [h['title'] for h in HELP] if not words else []}
+            return {'articles': [h for weight,h in ranked[:3] if weight > 0], 'help_topics': [h['title'] for h in HELP] if not ranked[0][0] else []}
         if name in ('search_topics', 'count_topics'):
             return queries.topics(self.db,self.access,arguments,count=name=='count_topics')
         if name == 'inspect_source':
@@ -629,7 +641,7 @@ class Services:
                     if self.access.feed_ids and entry['profile_id'] not in self.access.feed_ids: raise ValueError('An item is no longer permitted. Prepare a new proposal.')
                 action = payload['action']
                 where = ' WHERE id IN ('+placeholders+')'
-                if notice and action in ('delete','delete_read'):
+                if notice and action in ('delete','delete_read','delete_all'):
                     if action == 'delete_read': where += ' AND read_at IS NOT NULL'
                     changed = conn.execute('DELETE FROM notifications'+where, ids).rowcount
                 elif notice:

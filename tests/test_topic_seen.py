@@ -195,8 +195,8 @@ class TopicSeenTests(unittest.TestCase):
         document = self.document()
         self.assertIn('Problem', document.select_one('#feed-menu').get_text())
         problem = document.select_one('.feed-problem')
-        self.assertIn('The page changed.', problem.get_text())
-        self.assertEqual(f'/profiles/{self.profile.id}', problem.select_one('a')['href'])
+        self.assertIn('couldn’t update', problem.get_text())
+        self.assertEqual(f'/profiles/{self.profile.id}?view=configuration', problem.select_one('a')['href'])
 
     def test_signed_out_pages_do_not_list_feeds(self):
         page = self.app.test_client().get('/', follow_redirects=True)
@@ -211,7 +211,10 @@ class TopicSeenTests(unittest.TestCase):
         self.assertEqual('NEW', row.select_one('.topic-new').get_text())
 
     def test_release_titles_get_a_short_name_and_other_titles_stay_whole(self):
-        self.assertEqual({'name': 'Harbour Lights (2026)', 'details': 'Tamil, Telugu · 4K, 1080p'},
-                         topic_label('Harbour Lights (2026) Tamil + Telugu UHD - [4K, 1080p - AVC - 10GB]'))
+        def short(title):
+            label = topic_label(title)
+            return label['name'], label['details']
+        self.assertEqual(('Harbour Lights (2026)', 'Tamil, Telugu · 4K, 1080p'),
+                         short('Harbour Lights (2026) Tamil + Telugu UHD - [4K, 1080p - AVC - 10GB]'))
         for title in ('Election results (2026) explained', '[ 4K, 1080p & 720p - AVC ]', 'A plain headline', 'Release notes (2026)'):
-            self.assertEqual({'name': title, 'details': ''}, topic_label(title))
+            self.assertEqual((title, ''), short(title))

@@ -1,0 +1,15 @@
+{% if smtp_enabled %}
+  <details class="editor-disclosure notification-preferences"><summary>Email notifications</summary>
+    <input type="hidden" name="notify_failure_categories_present" value="1">
+    <label class="check-option"><input name="notify_on_success" type="checkbox" value="1" {% if form.get('notify_on_success') in ['1', 1, true, 'on'] %}checked{% endif %}><span>Success notifications</span></label>
+    <fieldset class="notification-failures"><legend>Failure notifications</legend><div class="notification-options">
+    {% set selected_failure_categories = form.get('notify_failure_categories', '') %}
+    {% for category in failure_notification_categories %}
+    <div class="notification-choice">
+      <label class="check-option"><input name="notify_failure_categories" type="checkbox" value="{{ category }}" {% if category in selected_failure_categories %}checked{% endif %}><span class="check-copy"><strong>{{ failure_notification_labels[category] }}</strong></span></label>
+      <details class="ui-hint"><summary aria-label="Help with {{ failure_notification_labels[category] }}">?</summary><div class="ui-hint-content">{{ failure_notification_samples[category] }}</div></details>
+    </div>
+    {% endfor %}
+    </div></fieldset>
+  </details>
+  {% endif %}

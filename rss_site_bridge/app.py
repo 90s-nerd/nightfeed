@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from markupsafe import Markup
 
+from . import grouping
 from .downloaders import register as register_downloaders, eligible_profiles, MAX_SUBMISSION_BYTES, encryption_key
 from .downloader_adapters import parse_magnet
 from .push_notifications import register as register_push, initialize as initialize_push, enqueue as enqueue_push
@@ -135,6 +136,8 @@ class FeedRequest:
     cron_expression: str = ""
     schedule_timezone: str = "UTC"
     priority: int = 0
+    # A second address the owner has approved for this feed's links. Never taken from submitted values.
+    allowed_link_host: str = ""
 
     def __post_init__(self) -> None:
         selected = tuple(
@@ -205,6 +208,8 @@ class StoredProfile:
     cron_expression: str = ""
     schedule_timezone: str = "UTC"
     priority: int = 0
+    allowed_link_host: str = ""
+    blocked_link_host: str = ""
 
     def to_feed_request(self) -> FeedRequest:
         return FeedRequest(
@@ -225,6 +230,7 @@ class StoredProfile:
             notify_on_success=self.notify_on_success,
             notify_on_failure=self.notify_on_failure,
             notify_failure_categories=self.notify_failure_categories,
+            allowed_link_host=self.allowed_link_host,
         )
 
 
@@ -963,9 +969,18 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @app.context_processor
     def navigation_context():
         # Called only by signed-in pages, so sign-in screens never read feed names.
-        return {"navigation": lambda: navigation_summary(Path(app.config["DATABASE_PATH"]))}
+        return {"navigation": lambda: navigation_summary(Path(app.config["DATABASE_PATH"])), "alerts": current_alerts}
 
-    app.add_template_filter(topic_label, "topic_label")
+    app.add_template_filter(feed_problem, "feed_problem")
+
+    def current_alerts() -> list[dict[str, Any]]:
+        from .assistant import access_from_request
+        from .tasks import list_tasks
+
+        try:
+            return [item for item in list_tasks(Path(app.config["DATABASE_PATH"]), access_from_request()) if item["state"] in {"active", "paused"}]
+        except ValueError:
+            return []
 
     @app.post("/api/topics/seen")
     def topics_seen_route():
@@ -1005,7 +1020,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 return jsonify(error="Topic not found."), 404
             conn.execute("UPDATE feed_items SET saved_at = ? WHERE id = ?", (utcnow_text() if payload["saved"] else None, item_id))
             conn.commit()
-        return jsonify(saved=payload["saved"])
+        return jsonify(saved=payload["saved"], saved_count=navigation_summary(Path(app.config["DATABASE_PATH"]))["saved_count"])
 
     @app.post("/api/topics/seen-all")
     def topics_seen_all_route():
@@ -1288,6 +1303,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         form.update(edit_form or {})
         return render_template(
             "detail.html",
+            schedule_choices=SCHEDULE_CHOICES,
             profiles=list_profiles(Path(app.config["DATABASE_PATH"])),
             profile=profile,
             items=list_feed_items(Path(app.config["DATABASE_PATH"]), profile.id, 25, (page - 1) * 25),
@@ -1301,6 +1317,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             view=view,
             created=request.args.get("created") == "1",
             saved=request.args.get("saved") == "1",
+            fixed=request.args.get("fixed") == "1",
             preview=preview or [],
             preview_error=preview_error,
             purged=purged,
@@ -1350,20 +1367,39 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             params.extend([query] * 3)
         source = " FROM feed_items i JOIN profiles p ON p.id=i.profile_id" + where
         with closing(connect_db(db_path)) as conn:
-            total, new_total = conn.execute("SELECT COUNT(*), COALESCE(SUM(i.seen_at IS NULL OR i.seen_at >= ?), 0)" + source, [view["started_at"], *params]).fetchone()
+            grouping.register(conn)
+            # Pages hold titles, not items: the first match in the chosen order stands for its group.
+            matched = "WITH matched AS (SELECT i.*, p.feed_title, p.priority, (i.seen_at IS NULL OR i.seen_at >= ?) AS is_new, topic_group(i.title, i.link) AS group_key" + source + ")"
+            params = [view["started_at"], *params]
+            total, new_total = conn.execute(matched + " SELECT COUNT(DISTINCT group_key), COUNT(DISTINCT CASE WHEN is_new THEN group_key END) FROM matched", params).fetchone()
             page = pagination_page(total)
-            items = conn.execute("SELECT i.*, p.feed_title, p.priority, (i.seen_at IS NULL OR i.seen_at >= ?) AS is_new" + source + " ORDER BY " + orders[sort] + " LIMIT 25 OFFSET ?", [view["started_at"], *params, (page - 1) * 25]).fetchall()
+            order = orders[sort].replace("p.", "i.")
+            items = conn.execute(matched + ", ranked AS (SELECT i.*, ROW_NUMBER() OVER (PARTITION BY group_key ORDER BY " + order + ") AS position, MAX(is_new) OVER (PARTITION BY group_key) AS group_new FROM matched i) SELECT * FROM ranked i WHERE position = 1 ORDER BY " + order + " LIMIT 25 OFFSET ?", [*params, (page - 1) * 25]).fetchall()
+            # Related items ignore the search and filters, so a group always shows everything known about its title.
+            related = conn.execute("SELECT i.*, p.feed_title, (i.seen_at IS NULL OR i.seen_at >= ?) AS is_new, topic_group(i.title, i.link) AS group_key FROM feed_items i JOIN profiles p ON p.id=i.profile_id WHERE i.id <= ? AND group_key IN (SELECT value FROM json_each(?)) ORDER BY i.discovered_at DESC, i.id DESC",
+                                   [view["started_at"], view["ceiling"], json.dumps([item["group_key"] for item in items])]).fetchall()
         items = [dict(item) for item in items]
-        for item in items:
+        related = [dict(item) for item in related]
+        for item in items + related:
             item["is_updated"] = bool(item["seen_at"] and item["updated_at"] and item["updated_at"] > item["seen_at"] and (not item["update_seen_at"] or item["update_seen_at"] < item["updated_at"] or item["update_seen_at"] >= view["started_at"]))
             item["topic_changes"] = json.loads(item["changes_json"])
+            item["label"] = topic_label(item["title"])
+        for item in items:
+            item["related"] = [other for other in related if other["group_key"] == item["group_key"] and other["id"] != item["id"]]
+            item["is_new"] = item["group_new"]
+            item["group_updated"] = any(other["is_updated"] for other in [item, *item["related"]])
+            item["label"] = group_label([item, *item["related"]])
+            item["feed_count"] = len({other["profile_id"] for other in [item, *item["related"]]})
+            # Seeing the title counts for its new or changed related items, too.
+            item["unseen_related"] = {other["id"]: other["updated_at"] or "" for other in item["related"] if other["is_new"] or other["is_updated"]}
         def page_url(number):
             return url_for("timeline", q=query, sort=sort, feed=selected, page=number, browse=view_token, new_only="1" if new_only else None, saved_only="1" if saved_only else None)
         scope = [profile for profile in profiles if not selected or profile.id in selected]
         upcoming = [due for due in map(get_next_refresh_at, scope) if due]
         return render_template("timeline.html", scope=scope, new_total=new_total,
                                checked_at=max((profile.last_refreshed_at for profile in scope if profile.last_refreshed_at), default=None),
-                               next_check=min(upcoming, default=None), profiles=profiles, items=items, selected=selected, query=query, sort=sort, total=total, page=page, pages=max(1, (total + 24)//25), page_url=page_url, browse=view_token, new_only=new_only, saved_only=saved_only)
+                               next_check=min(upcoming, default=None), profiles=profiles, items=items, selected=selected, query=query, sort=sort, total=total, page=page, pages=max(1, (total + 24)//25), page_url=page_url, browse=view_token, new_only=new_only, saved_only=saved_only,
+                               followed=request.args.get("followed") == "1")
 
     @app.get("/notifications")
     def notifications_route() -> str:
@@ -1441,13 +1477,59 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         delete_read_notifications(Path(app.config["DATABASE_PATH"]))
         return redirect(url_for("notifications_route", status=request.form.get("status", "all")))
 
+    def render_follow_page(address: str = "", *, problem: dict[str, Any] | None = None, lists: list[Any] | None = None, choice: int = 0) -> str:
+        found = lists[choice] if lists else None
+        manual = {"source_url": address, "manual": "1"}
+        already = None
+        if found is not None:
+            manual |= {name: getattr(found.config, name) for name in ("feed_title", "source_url", "item_selector", "title_selector", "link_selector", "fetch_mode")}
+            pages = {address.rstrip("/"), found.config.source_url.rstrip("/")}
+            already = next((item for item in list_profiles(Path(app.config["DATABASE_PATH"])) if item.source_url.rstrip("/") in pages), None)
+        return render_template(
+            "follow.html",
+            address=address,
+            problem=problem,
+            found=found,
+            already=already,
+            others=[{"index": index, "titles": [entry.title for entry in item.entries[:2]]} for index, item in enumerate(lists or []) if index != choice],
+            schedule_choices=SCHEDULE_CHOICES,
+            manual_url=url_for("compose_route", **manual),
+        )
+
+    @app.get("/compose/check")
+    def follow_check_reload() -> Response:
+        return redirect(url_for("compose_route"))
+
+    @app.post("/compose/check")
+    def follow_check_route() -> Response | str | tuple[str, int]:
+        from .feed_problems import explain_page
+
+        address = request.form.get("url", "").strip()
+        if address and "://" not in address:
+            address = "https://" + address
+        try:
+            address = normalize_source_url(address)
+            if re.search(r"\s", address) or not urlparse(address).hostname:
+                raise ValueError("The address is not a web address.")
+        except ValueError:
+            return render_follow_page(address, problem=explain_page("address")), 400
+        lists, error = look_for_lists(address)
+        if not lists:
+            log_event(logging.WARNING, "follow_check_failed", source_host=source_host(address), error=error)
+            return render_follow_page(address, problem=explain_page(classify_refresh_error(ValueError(error)) if error else "", error)), 422
+        choice = request.form.get("choice", "0")
+        return render_follow_page(address, lists=lists, choice=int(choice) if choice.isascii() and choice.isdigit() and int(choice) < len(lists) else 0)
+
     @app.get("/compose")
     def compose_route() -> str:
+        if not request.args:
+            return render_follow_page()
         form = load_form()
         preview: list[FeedEntry] = []
         error = None
         form_values = feed_form_values(request.args)
         form_values.pop("preview", None)
+        form_values.pop("manual", None)
         if form_values:
             form = form | form_values
         if request.args.get("preview") == "1":
@@ -1592,6 +1674,14 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 priority=profile.priority,
                 max_items=profile.max_items,
             )
+            if request.form.get("follow") == "1":
+                # The items were just shown, so fetch them now instead of at the first scheduled check.
+                try:
+                    refresh_profile(Path(app.config["DATABASE_PATH"]), profile.id)
+                except (ValueError, RuntimeError) as exc:
+                    log_event(logging.WARNING, "profile_first_refresh_failed", profile_id=profile.id, error=str(exc))
+                    return redirect(url_for("profile_detail", profile_id=profile.id))
+                return redirect(url_for("timeline", feed=profile.id, followed=1))
             return redirect(url_for("profile_detail", profile_id=profile.id, created=1))
         except (ValueError, RuntimeError) as exc:
             log_event(
@@ -1683,6 +1773,21 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 }
             )
         return redirect(url_for("profile_detail", profile_id=profile_id))
+
+    @app.post("/profiles/<int:profile_id>/allow-links")
+    def allow_profile_links_route(profile_id: int) -> Response:
+        db_path = Path(app.config["DATABASE_PATH"])
+        if get_profile_by_id(db_path, profile_id) is None:
+            return Response("Profile not found.", status=404, mimetype="text/plain; charset=utf-8")
+        host = request.form.get("host", "")
+        if not allow_link_host(db_path, profile_id, host):
+            return redirect(url_for("profile_detail", profile_id=profile_id))
+        log_event(logging.INFO, "profile_link_host_allowed", profile_id=profile_id, link_host=host)
+        try:
+            refresh_profile(db_path, profile_id)
+        except (ValueError, RuntimeError) as exc:
+            log_event(logging.WARNING, "profile_manual_refresh_failed", profile_id=profile_id, error=str(exc))
+        return redirect(url_for("profile_detail", profile_id=profile_id, fixed=1))
 
     @app.post("/profiles/<int:profile_id>/edit")
     def edit_profile_route(profile_id: int) -> Response | tuple[str, int]:
@@ -2171,6 +2276,9 @@ def load_form() -> dict[str, str]:
     }
 
 
+SCHEDULE_CHOICES = ((30, "Every 30 minutes"), (60, "Every hour"), (180, "Every 3 hours"), (360, "Every 6 hours"), (720, "Every 12 hours"), (1440, "Once a day"))
+
+
 def feed_form_values(values: Any) -> dict[str, str]:
     """Retain repeated notification choices and explicit unchecked values on errors."""
     result = values.to_dict()
@@ -2234,6 +2342,9 @@ def parse_request_values(values: Any, existing_profile: StoredProfile | None = N
         notify_on_success=notify_on_success,
         notify_on_failure=bool(notify_failure_categories),
         notify_failure_categories=notify_failure_categories,
+        # The approval belongs to one source site, so moving the feed elsewhere drops it.
+        allowed_link_host=existing_profile.allowed_link_host
+        if existing_profile is not None and source_host(existing_profile.source_url) == source_host(source_url) else "",
     )
 
 
@@ -2334,7 +2445,9 @@ def extract_feed_entries(
     *,
     progress: Callable[[str, str], None] | None = None,
     document: FetchedDocument | None = None,
+    soup: Any = None,
 ) -> list[FeedEntry]:
+    """Read the items on a page. Pass ``soup`` with ``document`` to reuse a page that is already parsed."""
     try:
         from bs4 import BeautifulSoup
     except ModuleNotFoundError as exc:
@@ -2359,7 +2472,8 @@ def extract_feed_entries(
     else:
         html = fetched_document
     emit_progress(progress, "Analyzing document", "Parsing the returned HTML.")
-    soup = BeautifulSoup(html, "html.parser")
+    if soup is None:
+        soup = BeautifulSoup(html, "html.parser")
     emit_progress(progress, "Matching selectors", "Locating item nodes from the page.")
     nodes = soup.select(config.item_selector)
     if not nodes:
@@ -2378,7 +2492,7 @@ def extract_feed_entries(
     now = datetime.now(timezone.utc)
     emit_progress(progress, "Extracting entries", "Reading titles and links from matched nodes.")
     container_fallback_used = False
-    extraction_diagnostics: dict[str, Any] = {"has_usable_entries": False, "blocked_link_error": None}
+    extraction_diagnostics: dict[str, Any] = {"has_usable_entries": False, "blocked_link_error": None, "blocked_hosts": {}}
     entries = extract_entries_from_item_nodes(
         nodes,
         config,
@@ -2414,6 +2528,8 @@ def extract_feed_entries(
             error=str(blocked_link_error or "Matched nodes did not contain usable titles and links."),
         )
         if blocked_link_error is not None:
+            hosts = extraction_diagnostics["blocked_hosts"]
+            blocked_link_error.host = max(hosts, key=hosts.get) if hosts else ""
             raise blocked_link_error
         raise ValueError("Matched nodes did not contain usable titles and links.")
     filtered_entries = apply_entry_filters(entries, parsed_filter_rules, parsed_exclude_filter_rules)[: config.max_items]
@@ -2489,7 +2605,7 @@ def extract_entries_from_item_nodes(
             )
         except BlockedTopicLinkError as exc:
             if diagnostics is not None:
-                diagnostics["blocked_link_error"] = exc
+                record_blocked_link(diagnostics, exc)
             continue
         if entry is None:
             continue
@@ -2545,7 +2661,7 @@ def extract_entries_from_link_collections(
                 )
             except BlockedTopicLinkError as exc:
                 if diagnostics is not None:
-                    diagnostics["blocked_link_error"] = exc
+                    record_blocked_link(diagnostics, exc)
                 continue
             if entry is None or entry.link in seen_links:
                 continue
@@ -2804,7 +2920,7 @@ def build_entry_from_nodes(
     if not href:
         return None
 
-    absolute_link = normalize_topic_link(config.source_url, href)
+    absolute_link = normalize_topic_link(config.source_url, href, config.allowed_link_host)
     title = title_text or title_node.get_text(" ", strip=True)
     if not title:
         return None
@@ -2826,16 +2942,27 @@ def build_entry_from_nodes(
 class BlockedTopicLinkError(ValueError):
     """A single link is not allowed in the feed; other links on the page may still be."""
 
+    def __init__(self, message: str, host: str = "") -> None:
+        super().__init__(message)
+        self.host = host
 
-def normalize_topic_link(source_url: str, href: str) -> str:
+
+def record_blocked_link(diagnostics: dict[str, Any], error: BlockedTopicLinkError) -> None:
+    diagnostics["blocked_link_error"] = error
+    if error.host:
+        diagnostics["blocked_hosts"][error.host] = diagnostics["blocked_hosts"].get(error.host, 0) + 1
+
+
+def normalize_topic_link(source_url: str, href: str, allowed_host: str = "") -> str:
     joined = urljoin(source_url, href)
     parsed_source = urlparse(source_url)
     parsed_joined = urlparse(joined)
 
     if parsed_joined.scheme not in {"http", "https"}:
         raise BlockedTopicLinkError("Topic links must resolve to http or https URLs.")
-    if parsed_joined.netloc != parsed_source.netloc:
-        raise BlockedTopicLinkError("Off-site topic links are blocked by default.")
+    if parsed_joined.netloc != parsed_source.netloc and (not allowed_host or parsed_joined.netloc != allowed_host):
+        # A name with sign-in details in it is never offered for approval.
+        raise BlockedTopicLinkError("Off-site topic links are blocked by default.", "" if "@" in parsed_joined.netloc else parsed_joined.netloc[:253])
     return joined
 
 
@@ -3233,6 +3360,8 @@ def init_db(db_path: Path) -> None:
         ensure_column(conn, "profiles", "schedule_timezone", "TEXT NOT NULL DEFAULT 'UTC'")
         conn.execute("UPDATE profiles SET schedule_timezone = (SELECT timezone_name FROM app_settings WHERE id = 1)")
         ensure_column(conn, "profiles", "priority", "INTEGER NOT NULL DEFAULT 0")
+        ensure_column(conn, "profiles", "allowed_link_host", "TEXT NOT NULL DEFAULT ''")
+        ensure_column(conn, "profiles", "blocked_link_host", "TEXT NOT NULL DEFAULT ''")
         conn.execute(
             """
             UPDATE profiles
@@ -3578,18 +3707,20 @@ def list_profiles(db_path: Path) -> list[StoredProfile]:
 
 
 def navigation_summary(db_path: Path) -> dict[str, Any]:
+    """Menu entries and their counts. Like the list, counts are titles rather than items."""
     with closing(connect_db(db_path)) as conn:
-        rows = conn.execute(
-            """
-            SELECT p.id, p.feed_title, p.active, p.last_status,
-                   (SELECT COUNT(*) FROM feed_items fi WHERE fi.profile_id = p.id AND fi.seen_at IS NULL) AS new_count
-            FROM profiles p
-            ORDER BY p.created_at DESC
-            """
-        ).fetchall()
-        saved = conn.execute("SELECT COUNT(*) FROM feed_items WHERE saved_at IS NOT NULL").fetchone()[0]
-    feeds = [dict(row) for row in rows]
-    return {"feeds": feeds, "new_count": sum(feed["new_count"] for feed in feeds), "saved_count": saved}
+        feeds = [dict(row) for row in conn.execute("SELECT id, feed_title, active, last_status FROM profiles ORDER BY created_at DESC")]
+        rows = conn.execute("SELECT profile_id, title, link, seen_at, saved_at FROM feed_items WHERE seen_at IS NULL OR saved_at IS NOT NULL").fetchall()
+    new, saved = {}, set()
+    for row in rows:
+        key = grouping.group_key(row["title"], row["link"])
+        if row["seen_at"] is None:
+            new.setdefault(row["profile_id"], set()).add(key)
+        if row["saved_at"] is not None:
+            saved.add(key)
+    for feed in feeds:
+        feed["new_count"] = len(new.get(feed["id"], ()))
+    return {"feeds": feeds, "new_count": len(set().union(*new.values())), "saved_count": len(saved)}
 
 
 RELEASE_TITLE = re.compile(r"^(?P<name>[^\[\]]*?\S)\s*\((?P<year>(?:19|20)\d{2})\)\s*(?P<rest>.+)$", re.DOTALL)
@@ -3602,14 +3733,29 @@ RELEASE_LANGUAGES = {
 }
 
 
-def topic_label(title: str) -> dict[str, str]:
+def topic_label(title: str) -> dict[str, Any]:
     """Split a release-style title into a short name and its details; leave any other title whole."""
     match = RELEASE_TITLE.match(title.strip())
     if not match or not RELEASE_QUALITY.search(match["rest"]):
-        return {"name": title, "details": ""}
+        return {"name": title, "details": "", "season": "", "languages": [], "qualities": []}
     languages = dict.fromkeys(RELEASE_LANGUAGES[word] for word in re.findall(r"[a-z]+", match["rest"].lower()) if word in RELEASE_LANGUAGES)
     qualities = dict.fromkeys(value.upper() if value.lower() == "4k" else value.lower() for value in RELEASE_QUALITY.findall(match["rest"]))
-    return {"name": f"{match['name']} ({match['year']})", "details": " · ".join(filter(None, (", ".join(languages), ", ".join(qualities))))}
+    season = grouping.SEASON.search(match["rest"])
+    return release_label(f"{match['name']} ({match['year']})", f"Season {int(season.group(1))}" if season else "", list(languages), list(qualities))
+
+
+def release_label(name: str, season: str, languages: list[str], qualities: list[str]) -> dict[str, Any]:
+    return {"name": name, "season": season, "languages": languages, "qualities": qualities,
+            "details": " · ".join(filter(None, (season, ", ".join(languages), ", ".join(qualities))))}
+
+
+def group_label(items: list[dict[str, Any]]) -> dict[str, Any]:
+    """Name a group after its first item that has a name, with every language and quality in the group."""
+    labels = [item["label"] for item in items if item["label"]["details"]]
+    if not labels:
+        return items[0]["label"]
+    return release_label(labels[0]["name"], labels[0]["season"],
+                         *(list(dict.fromkeys(value for label in labels for value in label[key])) for key in ("languages", "qualities")))
 
 
 def get_profile_by_id(db_path: Path, profile_id: int) -> StoredProfile | None:
@@ -3739,10 +3885,10 @@ def refresh_profile(db_path: Path, profile_id: int, *, document: FetchedDocument
             conn.execute(
                 """
                 UPDATE profiles
-                SET last_status = 'error', last_error = ?, last_refreshed_at = ?, refresh_anchor_at = ?, updated_at = ?
+                SET last_status = 'error', last_error = ?, blocked_link_host = ?, last_refreshed_at = ?, refresh_anchor_at = ?, updated_at = ?
                 WHERE id = ?
                 """,
-                (str(exc), now, now, now, profile_id),
+                (str(exc), getattr(exc, "host", ""), now, now, now, profile_id),
             )
             conn.commit()
         failed_profile = get_profile_by_id(db_path, profile_id) or profile
@@ -3816,7 +3962,7 @@ def refresh_profile(db_path: Path, profile_id: int, *, document: FetchedDocument
         conn.execute(
             """
             UPDATE profiles
-            SET source_url = ?, last_status = 'ok', last_error = '', last_refreshed_at = ?, refresh_anchor_at = ?, updated_at = ?
+            SET source_url = ?, last_status = 'ok', last_error = '', blocked_link_host = '', last_refreshed_at = ?, refresh_anchor_at = ?, updated_at = ?
             WHERE id = ?
             """,
             (request_config.source_url, now, now, now, profile_id),
@@ -4083,6 +4229,8 @@ def profile_from_row(row: sqlite3.Row) -> StoredProfile:
         cron_expression=row["cron_expression"],
         schedule_timezone=row["schedule_timezone"],
         priority=row["priority"],
+        allowed_link_host=row["allowed_link_host"],
+        blocked_link_host=row["blocked_link_host"],
     )
 
 
@@ -4239,6 +4387,45 @@ def classify_refresh_error(exc: BaseException) -> str:
     if "smtp" in message:
         return "smtp"
     return "app"
+
+
+def look_for_lists(address: str) -> tuple[list[Any], str]:
+    """Find lists on a page, over plain HTTP first and then in the browser for pages that need scripts."""
+    from .feed_finder import find_lists
+
+    error = ""
+    for mode in ("http", "browser"):
+        try:
+            document = fetch_html(address, mode)
+            base = FeedRequest("", address, "", "", "", "", 25, 360, mode)
+            lists = find_lists(document, base, extract_feed_entries)
+        except (ValueError, RuntimeError) as exc:
+            # The browser is optional, so its own trouble never hides what the first attempt said.
+            error = error or (str(exc) if mode == "http" else "")
+            if re.search(r"http error: (404|410)|expected html|response limit", error, re.IGNORECASE):
+                break
+            continue
+        if lists:
+            return lists, ""
+    return [], error
+
+
+def feed_problem(profile: StoredProfile) -> dict[str, str] | None:
+    from .feed_problems import explain
+    if not profile.active or profile.last_status != "error":
+        return None
+    return explain(profile, classify_refresh_error(ValueError(profile.last_error)))
+
+
+def allow_link_host(db_path: Path, profile_id: int, host: str) -> bool:
+    """Approve only the address the last failed check reported, so the approval matches what was shown."""
+    with closing(connect_db(db_path)) as conn:
+        changed = conn.execute(
+            "UPDATE profiles SET allowed_link_host = blocked_link_host, updated_at = ? WHERE id = ? AND blocked_link_host != '' AND blocked_link_host = ?",
+            (utcnow_text(), profile_id, host),
+        ).rowcount
+        conn.commit()
+    return bool(changed)
 
 
 def refresh_notification_message(new_items: int, updated_items: int) -> str:

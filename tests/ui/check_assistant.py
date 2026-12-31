@@ -47,6 +47,8 @@ def fake_complete(config, history, tools, system, on_delta=None):
     if text == 'break': raise RuntimeError('provider down')
     if text == 'skip betas':
         return dict(role='assistant',content='',tool_calls=[dict(id='skip-betas',type='function',function=dict(name='propose_feed_change',arguments=json.dumps(dict(feed_id=1,config=dict(exclude_filter_rules='beta')))))])
+    if text == 'delete all notifications':
+        return dict(role='assistant',content='',tool_calls=[dict(id='delete-notices',type='function',function=dict(name='propose_notification_action',arguments=json.dumps(dict(action='delete_all'))))])
     if text == 'who is the us president?':
         return dict(role='assistant',content=ai.scope.REDIRECT,tool_calls=[])
     name, args = ('search_topics', dict(query='Linux')) if 'search' in text else ('propose_feed_change', dict(config=CONFIG))
@@ -84,10 +86,9 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 page.goto(address + '/settings')
                 control_style = '(el) => { const s=getComputedStyle(el); return [s.minHeight,s.borderRadius,s.fontSize,s.backgroundImage,s.borderColor,s.paddingLeft,s.paddingRight]; }'
-                reference_select = page.get_by_label('Color theme',exact=True).evaluate(control_style)
-                settings_cards=page.locator('.settings-account')
-                card_gap= settings_cards.evaluate_all('(els)=>els[1].getBoundingClientRect().top-els[0].getBoundingClientRect().bottom')
-                assert card_gap == 24, card_gap
+                reference_select = page.locator('#appearance').evaluate(control_style)
+                group_gap = page.locator('.settings-group').evaluate_all('(els)=>els[1].getBoundingClientRect().top-els[0].getBoundingClientRect().bottom')
+                assert group_gap == 32, group_gap
                 page.screenshot(path=str(ROOT / '.test-preview/assistant-settings-entry-desktop.png'),full_page=True)
                 page.goto(address + '/settings/ai/audit')
                 assert page.get_by_label('Event type',exact=True).evaluate(control_style) == reference_select
@@ -288,6 +289,22 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
                     page.goto(address + path);menu(page,'New chat')
                     expect(page.locator('[data-assistant-place]')).to_have_text(place)
                     if label: expect(page.get_by_role('button',name=label,exact=True)).to_be_visible()
+                # Deleting everything asks once, says how many, and empties the page behind the chat.
+                with closing(core.connect_db(db)) as conn:
+                    conn.execute('DELETE FROM notifications')
+                    conn.executemany("INSERT INTO notifications(profile_id,event_type,severity,category,title,message,source_url,created_at,metadata_json) VALUES(1,'refresh','info','success',?,'Updated','',?,'{}')", [(f'Refresh {n}', core.utcnow_text()) for n in range(4)])
+                    conn.commit()
+                page.goto(address + '/notifications');menu(page,'New chat')
+                page.get_by_role('button',name='Delete them all',exact=True).click()
+                expect(page.locator('.assistant-proposal')).to_contain_text('Delete all 4 notifications?')
+                assert core.count_unread_notifications(db) == 4
+                page.screenshot(path=str(ROOT / '.test-preview/assistant-delete-all.png'))
+                page.get_by_role('button',name='Delete all 4',exact=True).click()
+                expect(page.locator('.assistant-result')).to_contain_text('4 notifications deleted')
+                assert core.count_unread_notifications(db) == 0
+                expect(page.locator('[data-notification-id]')).to_have_count(0)
+                expect(page.locator('main .empty-state')).to_have_text('No notifications here.')
+                page.goto(address + '/profiles/1');menu(page,'New chat')
                 # The change comes first, then Undo; a failed turn can be tried again.
                 composer.fill('Skip betas');composer.press('Enter')
                 expect(page.locator('.assistant-proposal')).to_contain_text('titles with “beta”')

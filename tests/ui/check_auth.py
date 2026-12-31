@@ -71,8 +71,7 @@ with TemporaryDirectory(dir='.test-preview') as temp:
    assert page.locator('.compact-page').bounding_box()['width'] <= 640
    page.screenshot(path='.test-preview/auth-password-desktop.png',full_page=True)
    page.goto(address+'/settings')
-   gap=page.evaluate("() => document.querySelector('.appearance-panel').getBoundingClientRect().top-document.querySelector('.settings-account').getBoundingClientRect().bottom")
-   assert gap >= 20, gap
+   assert page.locator('.settings-column').last.bounding_box()['width'] <= 680
    page.screenshot(path='.test-preview/auth-settings-desktop.png',full_page=True)
    page.set_viewport_size({'width':390,'height':844})
    page.goto(address+'/settings/security')

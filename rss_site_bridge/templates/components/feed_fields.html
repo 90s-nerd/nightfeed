@@ -1,0 +1,7 @@
+{# Shared by both editors. Import with context: field_prefix makes labels unique. #}
+{% macro input_field(name, label, value, type='text', required=false, min=none, max=none, hint='') %}
+<div class="field">
+  <div class="field-label"><label for="{{ field_prefix }}{{ name }}">{{ label }}</label>{% if hint %}<details class="ui-hint"><summary aria-label="Help with {{ label }}">?</summary><div class="ui-hint-content" id="{{ field_prefix }}{{ name }}-help">{{ hint }}</div></details>{% endif %}</div>
+  <input id="{{ field_prefix }}{{ name }}" name="{{ name }}" type="{{ type }}" value="{{ value }}" {% if required %}required{% endif %} {% if min is not none %}min="{{ min }}"{% endif %} {% if max is not none %}max="{{ max }}"{% endif %} {% if hint %}aria-describedby="{{ field_prefix }}{{ name }}-help"{% endif %} {% if name == 'source_url' %}placeholder="https://example.com/topics" pattern="https?://.+"{% endif %}>
+</div>
+{% endmacro %}

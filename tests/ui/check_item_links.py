@@ -64,7 +64,7 @@ def run():
                     # Exercise the replacement DOM after an inline feed refresh.
                     page.route(f'**/profiles/{profile.id}/refresh', lambda route: route.fulfill(
                         json=dict(status='ok', message='Already up to date.', unread_notifications=0)))
-                    page.get_by_role('button', name='Refresh now', exact=True).click()
+                    page.get_by_role('button', name='Check now', exact=True).click()
                     expect(page.locator('[data-refresh-result]')).to_have_text('Already up to date.')
                     check(45)
                     page.goto(f'{origin}/?page=2')

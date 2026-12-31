@@ -10,6 +10,19 @@ import requests
 from .assistant_audit import usage
 
 
+# Models support different subsets, so an unsupported choice is reported by the connection test.
+EFFORTS = {'': 'Model default', 'none': 'Off', 'low': 'Low', 'medium': 'Medium', 'high': 'High', 'xhigh': 'Extra high', 'max': 'Maximum'}
+
+
+def supports_effort(config):
+    return bool(config) and config.get('api_type', 'compatible') in ('responses', 'compatible')
+
+
+def validate_effort(value):
+    if not isinstance(value, str) or value not in EFFORTS: raise ValueError('Choose a listed reasoning effort.')
+    return value
+
+
 def validate_endpoint(value):
     parsed = urlsplit(value)
     if parsed.scheme not in ('https', 'http') or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
@@ -30,6 +43,8 @@ def request_provider(config, path, on_delta=None, **kwargs):
             client.trust_env = False
             with client.post(config['base_url'] + path, headers=headers, timeout=(10, config['timeout']),
                              allow_redirects=False, stream=True, **kwargs) as response:
+                if response.status_code == 400 and config.get('reasoning_effort') and path in ('/responses', '/chat/completions'):
+                    raise ValueError(f"AI provider returned HTTP 400. This model may not support {EFFORTS[config['reasoning_effort']]} reasoning. Choose another reasoning effort, or check the endpoint and model.")
                 if not 200 <= response.status_code < 300:
                     raise ValueError(f'AI provider returned HTTP {response.status_code}. Check endpoint, model and credentials.')
                 if on_delta is not None and 'text/event-stream' in response.headers.get('Content-Type', ''):
@@ -100,7 +115,7 @@ def read_stream(response, path, timeout, on_delta):
             elif event.get('type') == 'response.completed':
                 return event['response']
             elif event.get('type') in ('error', 'response.failed', 'response.incomplete'):
-                raise ValueError('The AI provider could not finish its response. Try a shorter request or a higher response limit.')
+                raise ValueError('The AI provider could not finish its response. Try a shorter request, a lower reasoning effort or a higher response limit.')
         else:
             if event.get('usage'): measured = event['usage']
             if event.get('error'):
@@ -168,9 +183,12 @@ def complete(config, history, tools, system, on_delta=None):
         payload = dict(model=config['model'], instructions=system, input=wire, tools=definitions,
                        max_output_tokens=config['max_tokens'], store=False, include=['reasoning.encrypted_content'])
         if not tools: payload.pop('tools')
+        if config.get('reasoning_effort'): payload['reasoning'] = dict(effort=config['reasoning_effort'])
         if on_delta is not None:
             payload['stream'] = True
         result = request_provider(config, '/responses', json=payload, on_delta=on_delta)
+        if result.get('status') == 'incomplete':
+            raise ValueError('The AI provider could not finish its response. Try a shorter request, a lower reasoning effort or a higher response limit.')
         output = result.get('output', [])
         calls = [dict(id=item['call_id'], type='function', function=dict(name=item['name'], arguments=item['arguments']))
                  for item in output if item.get('type') == 'function_call']
@@ -187,6 +205,10 @@ def complete(config, history, tools, system, on_delta=None):
     payload = dict(model=config['model'], messages=[dict(role='system', content=system)] + wire,
                    tools=definitions, max_tokens=config['max_tokens'])
     if not tools: payload.pop('tools')
+    if config.get('reasoning_effort'):
+        payload['reasoning_effort'] = config['reasoning_effort']
+        # OpenAI's reasoning models reject max_tokens; other servers may not know its replacement.
+        if urlsplit(config['base_url']).hostname == 'api.openai.com': payload['max_completion_tokens'] = payload.pop('max_tokens')
     if on_delta is not None:
         payload['stream'] = True
         payload['stream_options'] = {'include_usage': True}

@@ -11,7 +11,7 @@ from urllib.parse import parse_qs
 
 from . import app as core
 
-PAGES = {'/': 'Timeline', '/feeds': 'Feeds list', '/compose': 'New feed editor', '/settings': 'Settings', '/settings/ai': 'AI and MCP settings',
+PAGES = {'/': 'Timeline', '/feeds': 'Feeds list', '/compose': 'Follow a site', '/compose/check': 'Follow a site', '/settings': 'Settings', '/settings/ai': 'AI and MCP settings',
          '/settings/ai/audit': 'AI audit history', '/settings/security': 'Security settings', '/settings/downloaders': 'Downloader settings',
          '/settings/profile': 'Your profile', '/settings/password': 'Change password', '/settings/api-keys': 'API keys',
          '/settings/connected-applications': 'Connected apps', '/preview': 'New feed editor', '/notifications': 'Notifications', '/tasks': 'Tasks', '/safe-browser': 'Safe Browser'}
@@ -139,8 +139,9 @@ def starters(service, context):
     if page == 'Tasks':
         return dict(title='What should I watch for?', items=ask('Watch for a topic|Watch for a new topic', 'Show my watches|Show my tasks', 'How do watches work?'))
     if page == 'Notifications':
-        unread = service._call('count_notifications', dict(status='unread'))['total_count']
-        return dict(title='What should I do with your notifications?', items=ask(*(['Show the unread ones|Show unread notifications', 'Mark them all read|Mark all notifications read'] if unread else ['Show recent ones|Show all notifications']), 'Delete the read ones|Delete all read notifications', 'Watch for a topic|Watch for a new topic'))
+        unread, read = (service._call('count_notifications', dict(status=status))['total_count'] for status in ('unread', 'read'))
+        delete = 'Delete the read ones|Delete all read notifications' if unread and read else 'Delete them all|Delete all notifications' if unread or read else ''
+        return dict(title='What should I do with your notifications?', items=ask(*(['Show the unread ones|Show unread notifications', 'Mark them all read|Mark all notifications read'] if unread else ['Show recent ones|Show all notifications']), delete, 'Watch for a topic|Watch for a new topic'))
     if page in ASK:
         title, values = ASK[page]
         return dict(title=title, items=ask(*values))

@@ -48,10 +48,10 @@
   const renderGuide = () => {
     const steps = ios ? [
       ['Add to Home Screen', 'In Safari, tap Share, choose Add to Home Screen (it may be under More), then tap Add.'],
-      ['Choose your notifications', 'Open the Nightfeed icon on your Home Screen. In Settings, tap Enable on this device, allow notifications, then choose your feeds and preferences.']
+      ['Choose your notifications', 'Open the Nightfeed icon on your Home Screen. In Settings, open Notifications on this device, tap Enable on this device, allow notifications, then choose your feeds and preferences.']
     ] : [
       ['Install Nightfeed', 'Use Install Nightfeed below if available, or the browser menu’s Install app / Add to Home screen option.'],
-      ['Choose your notifications', 'Open Nightfeed from its new icon. In Settings, enable notifications and select your feeds, summary frequency, and daily limit.']
+      ['Choose your notifications', 'Open Nightfeed from its new icon. In Settings, open Notifications on this device, enable notifications and select your feeds, summary frequency, and daily limit.']
     ];
     guide.querySelector('[data-push-guide-counter]').textContent = `Step ${step + 1} of ${steps.length}`;
     guide.querySelector('[data-push-guide-step-title]').textContent = steps[step][0];
