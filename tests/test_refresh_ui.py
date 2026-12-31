@@ -129,7 +129,7 @@ class RefreshEditorTests(unittest.TestCase):
         self.assertEqual(document.select_one('time[data-local-time]')['datetime'], '2026-10-01T12:00:00+00:00')
 
     def test_empty_unread_badge_is_available_for_async_refresh(self):
-        document = BeautifulSoup(self.client.get('/feeds').data, 'html.parser')
+        document = BeautifulSoup(self.client.get('/settings').data, 'html.parser')
         badge = document.select_one('[data-unread-notifications]')
         self.assertIsNotNone(badge)
         self.assertTrue(badge.has_attr('hidden'))

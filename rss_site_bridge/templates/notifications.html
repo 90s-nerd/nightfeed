@@ -4,7 +4,7 @@
 
 {% block page_header %}
 <header class="topbar">
-  <h1 class="sr-only">Notifications</h1>
+  <div class="page-title"><h1>Notifications</h1></div>
   <div class="topbar-actions">
     <a class="btn btn-secondary" href="/notifications?status=unread" {% if status_filter == 'unread' %}aria-current="page"{% endif %}>Unread</a>
     <a class="btn btn-secondary" href="/notifications?status=all" {% if status_filter == 'all' %}aria-current="page"{% endif %}>All</a>

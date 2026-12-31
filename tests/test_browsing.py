@@ -40,7 +40,7 @@ class BrowsingTests(unittest.TestCase):
         self.seed()
         timeline = f"/?q=Topic&sort=priority&feed={self.profile.id}&feed=999&page=2"
         html = BeautifulSoup(self.client.get(timeline).data, "html.parser")
-        link = html.find("a", string="Open safely")["href"]
+        link = html.select_one(".topic-link")["href"]
         session = Mock(id="test-session")
         with patch("rss_site_bridge.app.create_safe_browser_session", return_value=session):
             page = self.client.get(link)
@@ -216,7 +216,9 @@ class BrowsingTests(unittest.TestCase):
         html = self.client.get('/?q=needle&sort=priority').get_data(as_text=True)
         self.assertIn('Topic 00', html)
         self.assertNotIn('Topic 01', html)
-        self.assertIn('0 items', self.client.get('/?feed=999').get_data(as_text=True))
+        unknown = self.client.get('/?feed=999').get_data(as_text=True)
+        self.assertIn('Nothing here yet.', unknown)
+        self.assertNotIn('data-topic-id', unknown)
         page2 = self.client.get('/?page=2').get_data(as_text=True)
         self.assertIn('Page 2 of 2', page2)
         self.assertNotIn('Topic 30', page2)

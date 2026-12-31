@@ -5,16 +5,16 @@
 {% block page_header %}
 <header class="topbar">
   <div class="page-title">
-    <h1 class="sr-only">Settings</h1>
-
+    <h1>Settings</h1>
   </div>
 </header>
 {% endblock %}
 
 {% block content %}
+<section class="surface section settings-account"><h2>Feeds and browsing</h2><p>Manage every feed, read refresh reports, or open any website safely.</p><div class="button-row"><a class="btn btn-secondary" href="/feeds">All feeds</a><a class="btn btn-secondary" href="/notifications">Notifications <span class="pill" data-unread-notifications aria-label="{{ g.unread_notification_count }} unread notifications" {% if not g.unread_notification_count %}hidden{% endif %}>{{ g.unread_notification_count }}</span></a><a class="btn btn-secondary" href="/safe-browser?return_to=/settings">Safe Browser</a></div></section>
 <section class="surface section settings-account"><h2>Tasks</h2><p>Watch for topics, choose delivery channels, and manage expiry.</p><div class="button-row"><a class="btn btn-secondary" href="/tasks">Manage tasks</a></div></section>
 <section class="surface section settings-account"><h2>AI assistant and MCP</h2><p>Configure chat, voice input, and access for external agents.</p><div class="button-row"><a class="btn btn-secondary" href="/settings/ai">Manage AI and MCP</a></div></section>
-<section class="surface section settings-account"><h2>Account and security</h2><p>Manage your profile, password, sign in and connected applications.</p><div class="button-row"><a class="btn btn-secondary" href="{{ url_for('auth.profile') }}">Manage profile</a><a class="btn btn-secondary" href="{{ url_for('auth.security') }}">Security settings</a> <a class="btn btn-secondary" href="{{ url_for('auth.api_keys') }}">API keys</a></div></section>
+<section class="surface section settings-account"><h2>Account and security</h2><p>Manage your profile, password, sign in and connected applications.</p><div class="button-row"><a class="btn btn-secondary" href="{{ url_for('auth.profile') }}">Manage profile</a><a class="btn btn-secondary" href="{{ url_for('auth.security') }}">Security settings</a> <a class="btn btn-secondary" href="{{ url_for('auth.api_keys') }}">API keys</a><form class="inline-form" method="post" action="{{ url_for('auth.logout') }}" data-auth-logout><input type="hidden" name="auth_csrf" value="{{ auth_csrf }}"><button class="btn btn-secondary" type="submit">Log out</button></form></div></section>
 
 
 

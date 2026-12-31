@@ -84,6 +84,7 @@ with TemporaryDirectory() as temp:
                     page.mouse.click(message['x'] + message['width'] / 2, message['y'] + message['height'] / 2)
                     page.wait_for_url(f'**/notifications/{failure.id}?status=all')
                     page.get_by_role('link', name='← Notifications').click()
+                    page.wait_for_url('**/notifications?status=all')
                     row = page.locator('.notification-card').filter(has=page.locator(f'a[href="/notifications/{success.id}?status=all"]'))
                     row.locator('summary').click()
                     expect(row.get_by_role('button', name='Mark read', exact=True)).to_be_hidden()

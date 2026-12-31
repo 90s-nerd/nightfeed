@@ -65,33 +65,39 @@ def run():
                                 return {panel: panel.className, extra: last && getComputedStyle(last).position !== 'sticky' ? panel.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom - parseFloat(style.paddingBottom) - parseFloat(style.borderBottomWidth) : 0};
                             })''')
                             assert all(abs(panel['extra']) < 2 for panel in panel_spacing), (name, width, theme, panel_spacing)
-                            nav = page.get_by_role('navigation', name='Primary navigation')
-                            assert nav.is_visible(), (name, width, 'hidden navigation')
+                            menu = page.locator('#feed-menu')
                             if width < 768:
-                                brand = page.get_by_role('link', name='Nightfeed home')
-                                assert brand.is_visible(), (name, width, 'missing mobile brand')
-                                header = page.locator('.sidebar-header')
-                                assert header.evaluate("el => getComputedStyle(el).position === 'fixed'")
-                                assert page.locator('.topbar').bounding_box()['y'] >= header.bounding_box()['height']
-                                assert header.evaluate("el => matchMedia('(prefers-reduced-transparency: reduce), (forced-colors: active)').matches ? getComputedStyle(el).backdropFilter === 'none' : getComputedStyle(el).backdropFilter.includes('blur')"), header.evaluate("el => ({filter: getComputedStyle(el).backdropFilter, width: innerWidth, reduced: matchMedia('(prefers-reduced-transparency: reduce)').matches, forced: matchMedia('(forced-colors: active)').matches})")
-                                assert nav.evaluate("el => getComputedStyle(el).backdropFilter === 'none'")
-                                assert nav.bounding_box()['height'] <= 60, (width, 'bottom bar too tall')
-                            for label in ['Timeline', 'Feeds', 'Notifications', 'Settings']:
-                                link = nav.get_by_role('link', name=label, exact=True)
-                                assert link.is_visible(), (label, width)
-                                box = link.bounding_box()
+                                dock = page.locator('.dock')
+                                assert dock.is_visible(), (name, width, 'missing bottom bar')
+                                assert dock.evaluate("el => getComputedStyle(el).position === 'fixed'")
+                                assert not menu.is_visible(), (name, width, 'menu open on arrival')
+                                controls = [dock.locator('[data-feed-menu-toggle]'), dock.locator('[data-search-open]')]
+                            else:
+                                assert not page.locator('.dock').is_visible(), (name, width, 'bottom bar beside the sidebar')
+                                controls = [menu.locator('.nav-link', has_text=label) for label in ['Everything', 'Saved', 'Design & technology', 'Follow a site', 'Settings']]
+                            for control in controls:
+                                assert control.is_visible(), (name, width, str(control))
+                                box = control.bounding_box()
                                 assert box['height'] >= 44 and box['x'] >= 0 and box['x'] + box['width'] <= width + 1
-                                assert box['y'] >= 0 and box['y'] + box['height'] <= 1001, (label, width, 'navigation outside viewport')
-                                assert link.evaluate('(el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }'), (label, width, 'navigation occluded')
+                                assert box['y'] >= 0 and box['y'] + box['height'] <= 1001, (name, width, 'navigation outside viewport')
+                                assert control.evaluate('(el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }'), (name, width, 'navigation occluded')
+                            if width < 768 and name in ['timeline', 'settings']:
+                                controls[0].click()
+                                for label in ['Everything', 'Saved', 'Design & technology', 'Follow a site', 'Settings']:
+                                    link = menu.locator('.nav-link', has_text=label)
+                                    assert link.is_visible(), (label, width)
+                                    assert link.bounding_box()['height'] >= 44, (label, width)
+                                page.keyboard.press('Escape')
+                                assert not menu.is_visible()
+                                assert controls[0].evaluate('el => el === document.activeElement')
                             checks.append({'screen': name, 'width': width, 'theme': theme, 'overflow': False})
                             if name in ['timeline', 'feeds', 'settings', 'xml', 'compose', 'detail', 'configuration', 'rss'] and width in [390, 1440]:
                                 page.screenshot(path=str(output / f'{name}-{width}-{theme}.png'))
                             if name == 'timeline' and width == 390:
                                 page.evaluate('window.scrollTo(0, 350)')
                                 page.wait_for_timeout(100)
-                                assert page.locator('.sidebar-header').bounding_box()['y'] == 0
-                                assert nav.bounding_box()['y'] + nav.bounding_box()['height'] == 1000
-                                assert page.get_by_role('link', name='Nightfeed home').evaluate('(el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }')
+                                dock_box = page.locator('.dock').bounding_box()
+                                assert 0 <= 1000 - dock_box['y'] - dock_box['height'] <= 24
                                 page.screenshot(path=str(output / f'timeline-scrolled-{width}-{theme}.png'))
                 page.set_viewport_size({'width': 390, 'height': 1000})
                 page.goto(origin + '/feeds')

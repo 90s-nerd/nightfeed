@@ -9,7 +9,7 @@ Nightfeed is open source under the [MIT License](LICENSE.md), which permits pers
 - Stores source profiles in SQLite.
 - Persists discovered feed items so each source has a permanent feed URL.
 - Labels unseen topics NEW and puts them first in the default timeline. A title visible for one continuous second is recorded as seen; opening a topic also records it. Badges and pagination stay stable during a browsing session. Existing topics are marked seen on the initial upgrade. Seen state is shared across devices and users of the same Nightfeed instance.
-- Filter the timeline to new topics or saved bookmarks, and mark all topics seen to catch up. Saving a topic keeps it available after it is seen. Previously seen topics show UPDATED when their title or summary changes, with a before/after summary accumulated until the update is seen. Bookmarks are shared across the instance.
+- Filter the timeline to new topics or saved bookmarks, or press **Mark all seen** to catch up, with Undo. Saving a topic keeps it available after it is seen. Previously seen topics show UPDATED when their title or summary changes, with a before/after summary accumulated until the update is seen. Bookmarks are shared across the instance.
 - Refreshes sources on demand and on a background timer.
 - Opens refresh notifications as saved reports showing new entries, before/after updates, and failure diagnostics. Opening a report marks it as read; changed entries include Open safely links. Reports created before this feature retain their existing summary; entry-level history is recorded for subsequent refreshes.
 - Sends optional Web Push summaries to individual devices, with feed selection, quiet hours, and daily limits. Includes a short Home Screen installation guide in Settings.
@@ -79,7 +79,7 @@ item IDs; the server reads the details with your account's permissions.
 
 Search covers **saved Nightfeed feeds and stored topic content only**. The assistant
 can explain settings and open an explicitly requested saved item in the existing
-isolated browser. The assistant has no general web search or arbitrary-URL browsing tool; use **Safe Browser** in the navigation to browse a website yourself.
+isolated browser. The assistant has no general web search or arbitrary-URL browsing tool; use **Settings → Safe Browser** to browse a website yourself.
 Source inspection for feed setup is limited to public HTTP/HTTPS destinations on
 ports 80/443 and validates DNS and redirects. Browser inspection requires the
 browser extra and Chromium and blocks WebSockets, downloads and private network
@@ -298,7 +298,7 @@ when it expires. Restoring a tab or returning to the app checks the session befo
 showing private content; temporary network failures wait for revalidation.
 Password changes revoke other sessions. Security changes also sign out other sessions.
 
-Open **Settings → Manage profile** (also available in the account menu) to change
+Open **Settings → Manage profile** to change
 your display name. After linking your SSO identity, **Use name from SSO provider**
 makes the name read-only and refreshes it from the verified ID token's `name` claim
 on SSO sign-in. Your local name is retained for switching back. If the provider
@@ -476,7 +476,7 @@ pip install ".[browser]"
 playwright install chromium
 ```
 
-The same optional Playwright installation powers **Open safely** on stored topics and **Safe Browser** in the navigation. Safe Browser starts with an empty address bar: paste a public HTTP/HTTPS URL and click Go. It includes the same back/forward/reload controls, desktop/mobile viewports, Downloads tray, and Send to downloader workflow, without requiring a saved feed or topic. Safe browser sessions run for up to ten minutes after the user stops interacting. New windows are suppressed, common advertising hosts and non-public network targets are blocked, and files initiated by the user appear in the session's Downloads tray. Session cookies and downloaded temporary files are removed when the session ends.
+The same optional Playwright installation powers **Open safely** on stored topics and **Settings → Safe Browser**. Safe Browser starts with an empty address bar: paste a public HTTP/HTTPS URL and click Go. It includes the same back/forward/reload controls, desktop/mobile viewports, Downloads tray, and Send to downloader workflow, without requiring a saved feed or topic. Safe browser sessions run for up to ten minutes after the user stops interacting. New windows are suppressed, common advertising hosts and non-public network targets are blocked, and files initiated by the user appear in the session's Downloads tray. Session cookies and downloaded temporary files are removed when the session ends.
 
 ### Safe-browser streaming roadmap
 
