@@ -38,6 +38,8 @@
     bottom();
   };
   const deviceContext = () => { let token=''; try { token=localStorage.getItem('nightfeed.push.device') || ''; } catch (_) {} return {device_token:token, appearance:document.documentElement.dataset.theme || 'system'}; };
+  // IDs only: the server looks up titles with this account's permissions.
+  const visibleItems = () => Array.from(document.querySelectorAll('main [data-topic-id], .item-card[data-topic-id]'), item => Number(item.dataset.topicId)).filter(Number.isSafeInteger).slice(0, 25);
   const setBusy = value => {
     busy = value; panel.dataset.busy = String(value); input.readOnly = value;
     stop.hidden = !value || !conversation;
@@ -423,7 +425,7 @@
     input.value = ''; images = []; renderAttachments(); resize();
     try {
       if (!conversation) { const result = await api('/api/assistant/conversations', {method:'POST'}); conversation = result.id; remember('conversation', conversation); setBusy(true); }
-      const response = await fetch(`/api/assistant/conversations/${conversation}/messages`, {method:'POST', signal:controller.signal, headers:{'Content-Type':'application/json'}, body:JSON.stringify({message:text, images:sentImages, path:location.pathname, ...deviceContext()})});
+      const response = await fetch(`/api/assistant/conversations/${conversation}/messages`, {method:'POST', signal:controller.signal, headers:{'Content-Type':'application/json'}, body:JSON.stringify({message:text, images:sentImages, path:location.pathname, search:location.search, visible_items:visibleItems(), ...deviceContext()})});
       if (!response.ok) {
         rejected = true;
         const error = await response.json().catch(() => ({}));

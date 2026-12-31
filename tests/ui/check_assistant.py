@@ -210,7 +210,8 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
                 expect(page.locator('[data-assistant-status]')).to_have_text('',timeout=20000)
                 composer=page.get_by_label('Message',exact=True)
                 composer.fill('How many new topics got added today?')
-                composer.press('Enter')
+                with page.expect_request('**/messages') as sent: composer.press('Enter')
+                assert sent.value.post_data_json['path'] == '/' and len(sent.value.post_data_json['visible_items']) == page.locator('.item-card[data-topic-id]').count() > 0, sent.value.post_data_json
                 expect(page.locator('[data-assistant-messages]')).to_contain_text('3 items were added today')
                 expect(page.locator('[data-assistant-status]')).to_have_text('')
                 composer.fill('Show');composer.press('Enter')

@@ -65,6 +65,11 @@ undo. Other changes appear as a card with **Approve** and **Deny** buttons; typi
 changes without asking first, and shows buttons when it needs a choice from you. Bulk proposals cover only the items
 captured before approval, excluding later arrivals.
 
+The assistant knows which page you have open: the feed and tab, a linked item or
+notification, a task, timeline filters, and the items on screen. On a feed's page,
+“check why it is failing” means that feed. The browser sends only the address and
+item IDs; the server reads the details with your account's permissions.
+
 Search covers **saved Nightfeed feeds and stored topic content only**. The assistant
 can explain settings and open an explicitly requested saved item in the existing
 isolated browser. The assistant has no general web search or arbitrary-URL browsing tool; use **Safe Browser** in the navigation to browse a website yourself.

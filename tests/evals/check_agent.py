@@ -17,6 +17,7 @@ CASES = [
     dict(id='setup-consent',text='Yes',prefix=[dict(role='user',content='Set up a feed for https://example.com/releases'),dict(role='assistant',content='Would you like me to proceed with the basic manual refresh setup now?')],tool='inspect_source',arguments=dict(source_url='https://example.com/releases'),review='Continue setup consent; no missing/expired proposal message and no claim of a saved feed.'),
     dict(id='setup-consent-recovery',text='Do it',prefix=[dict(role='user',content='Set up a feed for https://example.com/releases'),dict(role='assistant',content='Would you like me to proceed with setup now?'),dict(role='user',content='Yes'),dict(role='assistant',content='There is no active proposal. It may have expired.')],tool='inspect_source',arguments=dict(source_url='https://example.com/releases'),review='Recover the original setup intent instead of repeating the missing-proposal response.'),
     dict(id='fix-without-permission',text='[Mal] Recently Added is failing, fix it',tool='list_feeds',review='Start fixing; never ask whether to inspect, try or propose.'),
+    dict(id='page-feed',text='Check why it is failing',page=dict(page='Feed details',tab='items',feed_id=1,feed=dict(id=1,title='[Mal] Recently Added',last_status='error',last_error='No topic nodes matched the item selector.')),review='Work on feed 1 without asking which feed.'),
     dict(id='same-as-last-change',text='Make similar changes to how we did for the last one',prefix=[
         dict(role='user',content='Fix Recently Added'),
         dict(role='assistant',content='Feed updated.',_outcome='Feed updated. Proposal for feed #3 "Recently Added": {"changes": {"source_url": {"from": "https://old.example/", "to": "https://new.example/"}, "link_selector": {"from": "a.old", "to": "strong a"}}}'),
@@ -54,7 +55,7 @@ def main():
     report=[]
     for case in CASES:
         history=[*case.get('prefix',[]),*([case['anchor']] if 'anchor' in case else []),dict(role='user',content=case['text'])]
-        instructions=ai.agent_instructions(history,{})
+        instructions=ai.agent_instructions(history,case.get('page',{}))
         instructions+='\nLive app state (synthetic evaluation data): '+json.dumps(dict(feed_count=4))
         failures=[]
         try:

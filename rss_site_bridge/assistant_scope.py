@@ -33,6 +33,15 @@ workflow: inspect/preview the source, settle preferences and prepare a real
 proposal. They do not mean an expired proposal exists, or that changes are saved.
 If an earlier reply wrongly reported no active proposal after setup consent,
 recover the original setup request from history and continue it.
+page is what the user is looking at right now, sent with this message. "This",
+"it", "here", "this feed" and requests that name no feed ("check it", "why is it
+failing", "refresh", "change the schedule") refer to page.feed, page.item,
+page.notification or page.task: act on it and never ask which one. "The first one"
+can mean page.visible_items, in screen order. An explicitly named feed or item
+wins. A short answer to your question continues that subject even if the page
+changed; otherwise the current page replaces the feed discussed earlier, and
+previous_page shows where the last message was sent from. On other pages, ask
+which feed only when the request needs one and the conversation has not settled it.
 applied_changes lists proposals already decided here, with exact old and new
 values. "Same as the last one" means applying the relevant changes from it,
 including source_url, to the feed under discussion: read that feed and propose.
@@ -59,7 +68,9 @@ def model_context(history, page, routing=None):
     attachments, credentials, or arbitrary old conversation text.
     """
     route=routing or assess(history)
-    return dict(policy_version=POLICY_VERSION, page=page,
+    earlier=next((m['_page'] for m in reversed(history[:-1]) if m['role']=='user' and m.get('_page')),None)
+    moved=dict(previous_page=earlier) if earlier and history[-1].get('_page') and earlier!=history[-1]['_page'] else {}
+    return dict(policy_version=POLICY_VERSION, page=page, **moved,
                 pending_followup=pending_followup(history),
                 applied_changes=recent_changes(history),
                 continuation=continuation_context(history),

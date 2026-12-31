@@ -26,6 +26,7 @@ from .assistant_services import Access, Services, definitions
 from . import assistant_audit as audit
 from . import assistant_scope as scope
 from . import assistant_context as memory
+from . import assistant_page as pages
 
 SYSTEM = '''You are Nightfeed's assistant. Help users create and edit feeds, search stored content and understand Nightfeed.
 For item-count questions use get_feed.stored_item_count or count_topics, then answer with only the requested count. Never fetch a source preview or list items to answer a count. Preview counts describe the current source extraction, not stored items. Search total_count is the full match count; returned_count is just a limited sample.
@@ -847,6 +848,7 @@ def register(app):
         if not payload['message'].strip() and not images:
             return jsonify(error='Enter a message or attach an image.'), 400
         access = access_from_request(chat=True, conversation=token)
+        context = pages.describe(Services(db, access), payload.get('path', ''), payload.get('search', ''), payload.get('visible_items'))
         with closing(core.connect_db(db)) as conn:
             conn.execute('BEGIN IMMEDIATE')
             row = conn.execute('SELECT * FROM assistant_conversations WHERE id=? AND principal=?', (token, access.principal)).fetchone()
@@ -855,24 +857,14 @@ def register(app):
             if row['busy_until'] > time.time():
                 return jsonify(error='A reply is already in progress.'), 409
             history = memory.compact_sources(json.loads(row['history']))
-            history.append(dict(role='user', content=payload['message'].strip(), _images=images))
+            history.append(dict(role='user', content=payload['message'].strip(), _images=images, _page=pages.label(context)))
             if len(history) > 160 or text_context_size(history) > 500000 or sum(len(i["data_url"]) for m in history for i in m.get("_images", [])) > 32 * 1024 * 1024:
                 return jsonify(error='This conversation is full. Start a new conversation.'), 409
             lease = time.time() + 900
             conn.execute('UPDATE assistant_conversations SET history=?,title=?,updated=?,busy_until=? WHERE id=?',
                          (json.dumps(history), row['title'] if row['title'] != 'New conversation' else (payload['message'].strip() or 'Image conversation')[:70], time.time(), lease, token))
             conn.commit()
-        audit.record(db, access.principal, 'user_message', conversation=token, message=payload['message'], attachments=[{k: v for k, v in image.items() if k != 'data_url'} for image in images])
-        context = {}
-        path = payload.get('path', '')
-        if isinstance(path, str) and len(path) < 300:
-            match = re.fullmatch(r'/profiles/(\d+)(?:/.*)?', path)
-            if match:
-                context['feed_id'] = int(match[1])
-            elif re.fullmatch(r'/notifications/\d+', path):
-                context['notification_id'] = int(path.rsplit('/', 1)[-1]); context['page'] = '/notifications'
-            elif path in ('/', '/feeds', '/compose', '/settings', '/settings/ai', '/notifications'):
-                context['page'] = path
+        audit.record(db, access.principal, 'user_message', conversation=token, message=payload['message'], page=pages.label(context), attachments=[{k: v for k, v in image.items() if k != 'data_url'} for image in images])
         queue = Queue(maxsize=100)
 
         def check_active():
