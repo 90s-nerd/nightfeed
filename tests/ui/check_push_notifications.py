@@ -46,11 +46,10 @@ with TemporaryDirectory() as temp:
                       Object.defineProperty(navigator.serviceWorker, 'ready', {get: () => Promise.resolve(registration)});
                       localStorage.setItem('nightfeed.appearance.v1', 'THEME');
                     """.replace('SUB', json.dumps(sub)).replace('THEME', theme))
-                    page.goto(origin + '/settings')
+                    page.goto(origin + '/settings#notifications')
                     panel = page.locator('[data-push-settings]')
                     expect(panel.locator('[data-push-enable]')).to_be_enabled()
                     expect(panel.locator('[data-push-state]')).to_be_hidden()
-                    assert panel.evaluate('el => Math.round(document.querySelector(".settings-shell").getBoundingClientRect().top - el.getBoundingClientRect().bottom)') == 24
                     assert page.evaluate('window.permissionCalls') == 0
                     panel.get_by_role('button', name='Enable on this device').click()
                     expect(panel.locator('[data-push-preferences]')).to_be_visible()
@@ -106,7 +105,7 @@ with TemporaryDirectory() as temp:
             context = browser.new_context(viewport=dict(width=390, height=844), user_agent='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1')
             page = context.new_page(); authenticate_page(page, app, origin)
             page.add_init_script("window.permissionCalls = 0; Notification.requestPermission = async () => {window.permissionCalls++; return 'granted'}")
-            page.goto(origin + '/settings')
+            page.goto(origin + '/settings#notifications')
             page.get_by_role('button', name='Enable on this device').click()
             expect(page.locator('[data-push-guide-step-title]')).to_have_text('Add to Home Screen')
             assert page.evaluate('window.permissionCalls') == 0

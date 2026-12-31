@@ -969,9 +969,18 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @app.context_processor
     def navigation_context():
         # Called only by signed-in pages, so sign-in screens never read feed names.
-        return {"navigation": lambda: navigation_summary(Path(app.config["DATABASE_PATH"]))}
+        return {"navigation": lambda: navigation_summary(Path(app.config["DATABASE_PATH"])), "alerts": current_alerts}
 
     app.add_template_filter(feed_problem, "feed_problem")
+
+    def current_alerts() -> list[dict[str, Any]]:
+        from .assistant import access_from_request
+        from .tasks import list_tasks
+
+        try:
+            return [item for item in list_tasks(Path(app.config["DATABASE_PATH"]), access_from_request()) if item["state"] in {"active", "paused"}]
+        except ValueError:
+            return []
 
     @app.post("/api/topics/seen")
     def topics_seen_route():

@@ -86,10 +86,9 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 page.goto(address + '/settings')
                 control_style = '(el) => { const s=getComputedStyle(el); return [s.minHeight,s.borderRadius,s.fontSize,s.backgroundImage,s.borderColor,s.paddingLeft,s.paddingRight]; }'
-                reference_select = page.get_by_label('Color theme',exact=True).evaluate(control_style)
-                settings_cards=page.locator('.settings-account')
-                card_gap= settings_cards.evaluate_all('(els)=>els[1].getBoundingClientRect().top-els[0].getBoundingClientRect().bottom')
-                assert card_gap == 24, card_gap
+                reference_select = page.locator('#appearance').evaluate(control_style)
+                group_gap = page.locator('.settings-group').evaluate_all('(els)=>els[1].getBoundingClientRect().top-els[0].getBoundingClientRect().bottom')
+                assert group_gap == 32, group_gap
                 page.screenshot(path=str(ROOT / '.test-preview/assistant-settings-entry-desktop.png'),full_page=True)
                 page.goto(address + '/settings/ai/audit')
                 assert page.get_by_label('Event type',exact=True).evaluate(control_style) == reference_select
