@@ -19,7 +19,7 @@
   const attachments = panel.querySelector('[data-assistant-attachments]');
   let images = [], readingImages = false;
   const launcher = document.querySelector('[data-assistant-toggle]');
-  let conversation = '', busy = false, recorder, media, recordTimer, streamingMessage, pendingNavigation = '', turnError = false, retrying = false, activeStream = false, reloadTimer;
+  let conversation = '', busy = false, recorder, media, recordTimer, pendingNavigation = '', turnError = false, retrying = false, activeStream = false, reloadTimer;
   let recordingCancelled = false, startingRecording = false;
   const stored = key => { try { return sessionStorage.getItem('nightfeed-assistant:' + key); } catch (_) { return null; } };
   const remember = (key, value) => { try { sessionStorage.setItem('nightfeed-assistant:' + key, value); } catch (_) {} };
@@ -50,10 +50,29 @@
     let row = Array.from(list.children).find(item => item.dataset.stepId === entry.id);
     if (!row) { row = node('li'); row.dataset.stepId = entry.id; list.append(row); }
     row.dataset.status = entry.status;
+    // Text that was already shown stays in place; only the label and state change.
+    let detail = row.querySelector('p');
     row.replaceChildren(node('strong', entry.label), node('small', entry.status === 'running' ? 'In progress' : entry.status === 'error' ? 'Failed' : entry.status === 'stopped' ? 'Stopped' : 'Completed'));
-    if (entry.detail) row.append(node('p', entry.detail));
+    if (entry.detail || detail) {
+      detail ||= node('p'); detail.setAttribute('aria-live', 'off');
+      if (entry.detail && detail.textContent !== entry.detail) detail.textContent = entry.detail;
+      row.append(detail);
+    }
     activityBox.querySelector('summary').textContent = `Activity · ${list.children.length} ${list.children.length === 1 ? 'step' : 'steps'}`;
     bottom();
+  };
+  const liveText = value => {
+    const row = Array.from(activityBox?.querySelectorAll('li') || []).find(item => item.dataset.stepId === value.id);
+    if (!row) return;
+    let detail = row.querySelector('p');
+    if (!detail) { detail = node('p'); detail.setAttribute('aria-live', 'off'); row.append(detail); }
+    detail.append(value.text); bottom();
+  };
+  // A reply arrives whole, so start reading a long one at its first line, not its last.
+  const showReply = article => {
+    if (!following || article.offsetHeight < messages.clientHeight) { bottom(); return; }
+    following = false; messages.scrollTop += article.getBoundingClientRect().top - messages.getBoundingClientRect().top - 8;
+    latest.hidden = nearEnd();
   };
   const deviceContext = () => { let token=''; try { token=localStorage.getItem('nightfeed.push.device') || ''; } catch (_) {} return {device_token:token, appearance:document.documentElement.dataset.theme || 'system'}; };
   // IDs only: the server looks up titles with this account's permissions.
@@ -515,7 +534,7 @@
       accepted = true;
       if (retry) { const asked = Array.from(messages.querySelectorAll('[data-role=user]')).at(-1); while (asked?.nextSibling) asked.nextSibling.remove(); asked?.remove(); }
       messages.querySelectorAll('.assistant-choices:not(.assistant-item-actions),.assistant-start,.assistant-here').forEach(row=>row.remove());
-      message('user', text, sentImages); activityBox = null; streamingMessage = null; pendingNavigation = ''; turnError = false;
+      message('user', text, sentImages); activityBox = null; pendingNavigation = ''; turnError = false;
       status.textContent = 'Thinking…';
       const reader = response.body.getReader(), decoder = new TextDecoder(); let buffer = '';
       const processEvent = block => {
@@ -526,18 +545,17 @@
         if (type === 'card') card(value);
         if (type === 'activity') activity(value);
         if (type === 'usage') showUsage(value);
-        if (type === 'reply_start') streamingMessage = null;
-        if (type === 'delta') { streamingMessage ||= message('assistant', ''); streamingMessage.textContent += value.text; bottom(); }
-        if (type === 'message') {
-          if (value.card_only) { streamingMessage?.closest('.assistant-message')?.remove(); streamingMessage = null; }
-          else { streamingMessage ||= message('assistant', ''); renderReply(streamingMessage, value.content); itemRows(streamingMessage, value.items); choices(streamingMessage,value.choices,value.choice_mode); }
-          bottom();
+        if (type === 'delta') liveText(value);
+        if (type === 'message' && !value.card_only) {
+          const keep = following, reply = message('assistant', value.content);
+          itemRows(reply, value.items); choices(reply, value.choices, value.choice_mode);
+          following = keep; showReply(reply.closest('.assistant-message'));
           if (speak.checked && window.speechSynthesis) {
             speechSynthesis.cancel(); const utterance = new SpeechSynthesisUtterance(value.content);
             speechSynthesis.speak(utterance);
           }
         }
-        if (type === 'error') { turnError = true; status.textContent = ''; message('assistant', value.error); retryButton(text, sentImages); }
+        if (type === 'error') { turnError = true; status.textContent = ''; activityBox?.querySelectorAll('li[data-status=running]').forEach(row => { row.dataset.status = 'error'; row.querySelector('small').textContent = 'Failed'; }); message('assistant', value.error); retryButton(text, sentImages); }
         if (type === 'done') { completed = true; setBusy(false); if (pendingNavigation) { remember('open', '1'); location.assign(pendingNavigation); } }
       };
       while (true) {

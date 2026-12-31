@@ -415,6 +415,19 @@ def decided_note(db, draft_id, result):
     return memory.outcome_note(draft, result['message'])
 
 
+# Longest text kept for one Activity step.
+ACTIVITY_LIMIT = 8000
+WORKING_ON = dict(search_topics='Searching your items…', count_topics='Counting your items…', get_topic='Reading the item…',
+                  list_feeds='Looking at your feeds…', get_feed='Looking at the feed…', refresh_feed='Checking the feed…',
+                  refresh_feeds='Checking your feeds…', inspect_source='Reading the page…', preview_feed='Testing the feed…',
+                  list_notifications='Looking at your notifications…', count_notifications='Counting your notifications…',
+                  list_tasks='Looking at your tasks…', prepare_topic_watch='Setting up the watch…', search_help='Checking the guide…')
+
+
+def working_on(tool):
+    return WORKING_ON.get(tool) or ('Preparing the change…' if tool.startswith('propose_') else 'Working…')
+
+
 def run_turn(db, access, config, history, context, emit, checkpoint=lambda: None):
     # Keep observable activity on the user turn, independent of tool protocol
     # messages that may be removed on failure. Provider adapters ignore this field.
@@ -425,7 +438,7 @@ def run_turn(db, access, config, history, context, emit, checkpoint=lambda: None
             if len(entries) >= 60: return None
             entry = dict(id=str(len(entries)), label=label[:120])
             entries.append(entry)
-        entry.update(status=status, detail=detail[:2000])
+        entry.update(status=status, detail=detail[:ACTIVITY_LIMIT])
         emit('activity', dict(entry))
         checkpoint()
         return entry
@@ -521,19 +534,30 @@ def run_turn(db, access, config, history, context, emit, checkpoint=lambda: None
     instruction = agent_instructions(history,context,watch_state)
     list_tools = ('search_topics','list_notifications','list_feeds','list_tasks')
     cards = []
-    withheld, retries = None, 0
+    withheld, draft, retries = None, None, 0
     deadline = time.monotonic() + 240
     for _ in range(12):
         if time.monotonic() > deadline:
             raise ValueError('This turn reached its time limit. Continue with a shorter request.')
         emit('progress', dict(title='Thinking…', detail=''))
-        emit('reply_start', {})
-        streamed = False
+        # Whether this text is the answer is only known once the round ends, so it
+        # streams into Activity. The conversation shows finished replies only.
+        writing = None
         def delta(text):
             if access.check_active: access.check_active()
-            nonlocal streamed
-            streamed = True
-            emit('delta', dict(text=text))
+            nonlocal writing
+            if writing is None:
+                writing = activity('Writing', 'running') or {}
+                emit('progress', dict(title='Writing…', detail=''))
+            if writing:
+                text = text[:ACTIVITY_LIMIT - len(writing['detail'])]
+                writing['detail'] += text
+                if text: emit('delta', dict(id=writing['id'], text=text))
+        def written(label, text=''):
+            # Text already streamed keeps its place and wording; only its label settles.
+            if writing: writing['label'] = label; activity('', detail=writing['detail'], entry=writing)
+            elif text and writing is None: return activity(label, detail=text)
+            return writing
         started = time.monotonic()
         request_instruction = instruction
         try:
@@ -545,7 +569,8 @@ def run_turn(db, access, config, history, context, emit, checkpoint=lambda: None
         except Exception:
             audit.record(db, access.principal, 'provider_request', conversation=access.conversation, status='error', provider=config['name'], model=config['model'], latency_ms=round((time.monotonic()-started)*1000), context_characters=text_context_size(history)+len(request_instruction), purpose='agent_turn', policy_version=scope.POLICY_VERSION)
             if not withheld: raise
-            message = withheld  # The first answer is still a valid reply.
+            written('Draft, not used')
+            message, writing = withheld, draft  # The first answer is still a valid reply.
         else:
             measured = message.pop('_usage', {})
             audit.record(db, access.principal, 'provider_request', conversation=access.conversation, provider=config['name'], model=config['model'], latency_ms=round((time.monotonic()-started)*1000), context_characters=text_context_size(sent_history)+len(request_instruction), usage=measured, purpose='agent_turn', policy_version=scope.POLICY_VERSION, response=message.get('content', ''), tools=[c.get('function', {}).get('name') for c in message.get('tool_calls', [])])
@@ -556,7 +581,7 @@ def run_turn(db, access, config, history, context, emit, checkpoint=lambda: None
             # Act or prepare a card instead of making the user type "yes".
             withheld, retries = message, retries + 1
             audit.record(db, access.principal, 'permission_question_retried', conversation=access.conversation, response=message['content'])
-            emit('message', dict(content='', card_only=True))
+            draft = written('Draft, not used', message['content'])
             continue
         withheld = None
         history.append(message)
@@ -566,9 +591,7 @@ def run_turn(db, access, config, history, context, emit, checkpoint=lambda: None
             message['_cards'] = []
             if not message['content']:
                 message['content'] = 'Review the results below.' if cards else 'The provider returned an empty reply. Try again.'
-            # Stream display chunks even for providers without a token-streaming API.
-            if not streamed:
-                emit('delta', dict(text=message['content']))
+            written('Wrote the answer')
             options = memory.reply_choices(message['content']) if access.chat else []
             if options: message['_choices'] = options
             emit('message', dict(content=message['content'], **(dict(choices=options) if options else {})))
@@ -576,16 +599,14 @@ def run_turn(db, access, config, history, context, emit, checkpoint=lambda: None
         # Public tool-call narration belongs in activity, not a second answer.
         message['_card_only'] = True
         offered = None
-        if message.get('content'):
-            activity('Assistant update', detail=message['content'])
-        emit('message', dict(content='', card_only=True))
+        written('Assistant update', message.get('content'))
         refresh_results = []
         refresh_calls=0;remaining=0;skipped=0
         for call in calls:
             name = call.get('function', {}).get('name', '')
             try:
                 arguments = json.loads(call['function']['arguments'])
-                emit('progress', dict(title=name.replace('_', ' ').capitalize(), detail=''))
+                emit('progress', dict(title=working_on(name), detail=''))
                 result = service.call(name, arguments)
                 if name == 'offer_choices':
                     offered, card = result, None
@@ -854,7 +875,7 @@ def register(app):
                 history = json.loads(row['history'])
                 for message in history:
                     for step in message.get('_activity', []):
-                        if step['status'] == 'running': step.update(status='stopped', detail='Stopped before this step completed.')
+                        if step['status'] == 'running': step.update(status='stopped', detail=step['detail'] or 'Stopped before this step completed.')
                 completed = conn.execute('SELECT d.id,d.result FROM assistant_drafts d JOIN assistant_actions a ON a.draft_id=d.id WHERE d.conversation=? AND d.principal=? AND a.created>=? AND d.result IS NOT NULL', (token, access.principal, row['busy_until'] - 900)).fetchall()
                 for action in completed:
                     result = json.loads(action['result'])
@@ -936,7 +957,7 @@ def register(app):
                     message = str(exc) if isinstance(exc, ValueError) else 'I couldn’t finish that. Try again, or make the change yourself in the app.'
                     for item in history:
                         for step in item.get('_activity', []):
-                            if step['status'] == 'running': step.update(status='error', detail='This step did not complete.')
+                            if step['status'] == 'running': step.update(status='error', detail=step['detail'] or 'This step did not complete.')
                     audit.record(db, access.principal, 'turn_error', conversation=token, status='error', error=message)
                     # Remove incomplete tool-call sequences before a subsequent turn.
                     while history and history[-1]['role'] in ('tool', 'assistant') and not history[-1].get('_cards'):
