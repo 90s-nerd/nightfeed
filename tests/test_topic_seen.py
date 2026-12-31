@@ -195,8 +195,8 @@ class TopicSeenTests(unittest.TestCase):
         document = self.document()
         self.assertIn('Problem', document.select_one('#feed-menu').get_text())
         problem = document.select_one('.feed-problem')
-        self.assertIn('The page changed.', problem.get_text())
-        self.assertEqual(f'/profiles/{self.profile.id}', problem.select_one('a')['href'])
+        self.assertIn('couldn’t update', problem.get_text())
+        self.assertEqual(f'/profiles/{self.profile.id}?view=configuration', problem.select_one('a')['href'])
 
     def test_signed_out_pages_do_not_list_feeds(self):
         page = self.app.test_client().get('/', follow_redirects=True)

@@ -1,0 +1,9 @@
+<div class="editor-preview" data-preview-panel="{{ preview_target }}">
+    <h3>Extraction preview</h3>
+    <div class="button-row"><button class="btn btn-secondary" type="submit" formaction="{{ preview_page }}" formmethod="get" data-editor-preview data-preview-url="{{ preview_url }}" data-preview-stream-url="{{ preview_stream }}">Preview extraction</button></div>
+    <p class="meta" data-editor-preview-status role="status" aria-live="polite">{% if preview_error %}Preview failed.{% elif preview %}{{ preview|length }} matching items.{% else %}{% endif %}</p>
+    <div class="loading-note" data-editor-loading hidden><strong data-editor-stage>Connecting</strong><p data-editor-stage-detail>Opening the source page.</p></div>
+    <p class="error-text" data-editor-preview-error {% if not preview_error %}hidden{% endif %}>{{ preview_error or '' }}</p>
+    <div class="list-stack" data-editor-preview-list>{% for item in preview %}<article class="preview-card"><h3>{{ item.title }}</h3><p class="meta">{{ item.link }}</p></article>{% endfor %}</div>
+    <p class="meta" data-editor-preview-empty hidden>No matching items. Try different selectors or filters.</p>
+  </div>

@@ -47,3 +47,15 @@ document.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('popstate', () => setTimeout(() => setSearch(!!input.value), 0));
   if (input.value || location.hash === '#search') { setSearch(true); if (!input.value) input.focus(); }
 });
+
+// Hand a feed's problem to the assistant as a normal message.
+document.addEventListener('click', event => {
+  const ask = event.target.closest('[data-assistant-ask]');
+  const panel = document.querySelector('[data-assistant-panel]');
+  const form = panel?.querySelector('[data-assistant-form]');
+  if (!ask || !form) return;
+  if (panel.hidden) document.querySelector('[data-assistant-toggle]').click();
+  const input = form.querySelector('textarea');
+  input.value = ask.dataset.assistantAsk;
+  form.requestSubmit();
+});

@@ -100,8 +100,8 @@ def run():
                         assert page.locator('[data-editor-save]').evaluate('(el) => el === document.activeElement')
                         page.locator('[data-editor-save]').click()
                         page.locator('[data-dialog-save]').click()
-                        page.get_by_text('Feed created. Refresh now to collect items.', exact=True).wait_for()
-                        assert page.get_by_text('Feed created. Refresh now to collect items.', exact=True).is_visible()
+                        page.get_by_text('Feed created. Check now to collect items.', exact=True).wait_for()
+                        assert page.get_by_text('Feed created. Check now to collect items.', exact=True).is_visible()
                         new = max(list_profiles(db), key=lambda profile: profile.id)
                         assert new.last_status == 'idle' and new.item_count == 0 and new.refresh_interval_minutes == 0
                         # Edit cancellation, validation, and save preserve the existing record/history.
@@ -123,7 +123,7 @@ def run():
                         page.locator('[data-dialog-discard]').click()
                         page.wait_for_url('**?view=items')
                         assert get_profile_by_id(db, original.id).feed_title == saved_name
-                        page.get_by_role('link', name='Configuration', exact=True).click()
+                        page.get_by_role('link', name='Feed settings', exact=True).click()
                         page.locator('[name=feed_title]').fill(f'Edited {theme} {width}')
                         page.locator('[data-schedule-mode]').select_option('calendar')
                         page.locator('[name=cron_expression]').fill('invalid calendar')
@@ -140,7 +140,7 @@ def run():
                         page.locator('[data-editor-discard-dialog] [data-dialog-stay]').click()
                         page.locator('[data-schedule-mode]').select_option('manual')
                         if not page.locator('[name=max_items]').is_visible():
-                            page.get_by_text('Item limits and priority', exact=True).click()
+                            page.get_by_text('How it reads the site', exact=True).click()
                         page.locator('[name=max_items]').fill('101')
                         page.locator('[data-editor-save]').click()
                         assert page.locator('[data-editor-errors]').is_visible()
@@ -148,10 +148,11 @@ def run():
                         page.locator('[name=max_items]').fill('25')
                         page.locator('[data-editor-save]').click()
                         page.locator('[data-dialog-save]').click()
-                        page.get_by_text('Configuration saved.', exact=True).wait_for()
+                        page.get_by_text('Saved.', exact=True).wait_for()
                         current = get_profile_by_id(db, original.id)
                         assert current.feed_token == original.feed_token and current.item_count == 1
-                        page.get_by_role('link', name='RSS', exact=True).click()
+                        page.get_by_text('Manage feed', exact=True).click()
+                        page.get_by_role('link', name='RSS address', exact=True).click()
                         page.wait_for_load_state('load')
                         assert current.feed_token in page.locator('#permanent-feed-url').input_value()
                         page.evaluate("Object.defineProperty(navigator, 'clipboard', {value: {writeText: () => Promise.reject(new Error('denied'))}, configurable: true})")
@@ -163,14 +164,17 @@ def run():
                         page.get_by_role('link', name='Items', exact=True).click()
                         page.wait_for_load_state('load')
                         with patch('rss_site_bridge.app.extract_feed_entries', side_effect=RuntimeError('Fixture refresh failed')):
-                            page.get_by_role('button', name='Refresh now').click()
+                            page.get_by_role('button', name='Check now').click()
                             try:
-                                page.locator('[data-refresh-result]').get_by_text('Fixture refresh failed', exact=False).wait_for()
+                                page.locator('[data-refresh-result]').get_by_text('That check didn’t work.', exact=False).wait_for()
+                                page.locator('.feed-problem summary').click()
+                                expect(page.locator('[data-problem-detail]')).to_have_text('Fixture refresh failed')
                             except Exception:
                                 print('Refresh diagnostic:', page.url, errors, page.locator('body').inner_text()[-1800:])
                                 raise
                             assert page.get_by_text('Stored story', exact=True).is_visible()
-                        page.get_by_role('button', name='Refresh now').click()
+                        page.get_by_role('button', name='Try again').click()
+                        expect(page.locator('.feed-problem')).to_have_count(0)
                         page.locator('[data-items-view]').get_by_text('A previewed story', exact=True).wait_for()
                         assert page.url.endswith('view=items')
                         page.goto(origin + '/settings')
@@ -197,7 +201,7 @@ def run():
                 page.locator('[name=cron_expression]').fill('0 9 * * mon-fri')
                 assert page.locator('[name=schedule_timezone]').count() == 0
                 page.locator('[data-editor-save]').click()
-                page.get_by_text('Feed created. Refresh now to collect items.', exact=True).wait_for()
+                page.get_by_text('Feed created. Check now to collect items.', exact=True).wait_for()
                 new = max(list_profiles(db), key=lambda profile: profile.id)
                 assert new.cron_expression == '0 9 * * mon-fri' and new.schedule_timezone == 'UTC'
                 assert new.last_status == 'idle' and new.item_count == 0
