@@ -491,9 +491,11 @@ Checks and Safe Browser use one full Chromium. Where the server has no screen it
 
 Its profile is the `.browser` folder next to the database, such as `data/rss_site_bridge.browser`. It holds cookies, so treat it like the database: keep it private, and leave it out of backups you share. To forget every site, stop Nightfeed and delete that folder. Set `NIGHTFEED_BROWSER_WINDOW=0` to run without a window, or `1` to require one, for example on a Mac.
 
-### Safe-browser streaming roadmap
+### Live view
 
-The current safe browser sends input to Playwright and refreshes a remote screenshot. Wheel events are queued and combined to reduce choppy scrolling, but the experience is still limited by HTTP and screenshot round trips. A future upgrade can replace screenshot polling with a persistent WebSocket carrying Chrome DevTools Protocol screencast frames, or use WebRTC/noVNC for a continuously streamed viewport. Input events should travel over the same persistent channel for browser-like scrolling, typing, and animation.
+Safe Browser sends a new picture whenever the page changes, up to 30 a second, over one long response from `/stream`. A slow connection skips pictures instead of falling behind, and nothing is sent while the tab is hidden. There is no sound. If the live view can't start, or gets through late because a reverse proxy holds it back, the page asks for single screenshots instead, which look choppier.
+
+Nginx, including Nginx Proxy Manager, needs no extra settings: the response asks it not to buffer. Each live view keeps one web server thread, so up to four run at once and the Docker image starts 12 threads.
 
 Windows PowerShell:
 

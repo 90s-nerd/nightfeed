@@ -39,6 +39,7 @@ playwright install chromium</pre>
 <section class="surface safe-browser-shell"
   data-safe-browser
   data-screenshot-url="{{ browser_base }}/screenshot"
+  data-stream-url="{{ browser_base }}/stream"
   data-state-url="{{ browser_base }}/state"
   data-command-url="{{ browser_base }}/command"
   data-download-base="{{ browser_base }}/downloads/">
@@ -328,6 +329,7 @@ playwright install chromium</pre>
     let pendingScrollX = 0;
     let pendingScrollY = 0;
     let scrollFlushTimer = null;
+    let lastScroll = 0;
     let viewportWidth = 1280;
     let viewportHeight = 800;
     let remoteScrollY = 0;
@@ -363,6 +365,13 @@ playwright install chromium</pre>
       return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
     };
 
+    const renderScroll = (state) => {
+      remoteScrollY = Number(state.scroll_y) || 0;
+      remoteScrollMaxY = Number(state.scroll_max_y) || 0;
+      remoteScrollTargetX = Number(state.scroll_target_x);
+      remoteScrollTargetY = Number(state.scroll_target_y);
+    };
+
     const renderState = (state) => {
       if (!state || state.error) return;
       if (state.magnet_error && state.magnet_error !== lastMagnetError) window.showRefreshToast(state.magnet_error, 'error');
@@ -388,10 +397,7 @@ playwright install chromium</pre>
       popups.textContent = state.popup_attempts || 0; popups.parentElement.hidden = !state.popup_attempts;
       viewportWidth = Number(state.viewport_width) || viewportWidth;
       viewportHeight = Number(state.viewport_height) || viewportHeight;
-      remoteScrollY = Number(state.scroll_y) || 0;
-      remoteScrollMaxY = Number(state.scroll_max_y) || 0;
-      remoteScrollTargetX = Number(state.scroll_target_x);
-      remoteScrollTargetY = Number(state.scroll_target_y);
+      renderScroll(state);
       screen.style.aspectRatio = `${viewportWidth} / ${viewportHeight}`;
       viewportButtons.forEach((button) => {
         const active = button.dataset.browserViewportMode === state.viewport_mode;
@@ -488,8 +494,78 @@ playwright install chromium</pre>
       if (event.key === "Escape") setDownloadPopover(false);
     });
 
+    const showPicture = async blob => {
+      const url = URL.createObjectURL(blob);
+      const image = new Image(); image.src = url;
+      try { await image.decode(); } catch (error) { URL.revokeObjectURL(url); throw error; }
+      const old = currentFrameUrl; currentFrameUrl = url; screen.src = url;
+      if (old) URL.revokeObjectURL(old);
+    };
+
+    // Live view: the server sends a new picture whenever the page changes. While it is not
+    // available, refreshScreen below asks for single screenshots instead.
+    let live = null, liveShowing = false, liveFailures = 0;
+    let shownNumber = 0, confirmedNumber = 0, confirming = false;
+    const confirmShown = async () => {
+      if (confirming) return;
+      confirming = true;
+      while (live && shownNumber > confirmedNumber) {
+        const number = shownNumber;
+        try {
+          await fetch(browser.dataset.commandUrl, {method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({action: 'shown', number}), signal: AbortSignal.timeout(5000)});
+          confirmedNumber = number;
+        } catch (_) {}
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      confirming = false;
+    };
+    const watchLive = async () => {
+      if (live || ended || document.hidden || liveFailures >= 3) return;
+      const view = live = new AbortController();
+      let watchdog = setTimeout(() => view.abort(), 5000);
+      let waiting = null, drawing = false;
+      const draw = async () => {
+        if (drawing) return;
+        drawing = true;
+        while (waiting && live === view) {
+          const {number, blob} = waiting; waiting = null;
+          // A picture that can't be drawn is confirmed too, or the server would keep waiting for it.
+          try { await showPicture(blob); liveShowing = true; liveFailures = 0; frameTag = null; } catch (_) {}
+          shownNumber = number; confirmShown();
+        }
+        drawing = false;
+      };
+      try {
+        const response = await fetch(browser.dataset.streamUrl, {cache: 'no-store', signal: view.signal});
+        if (!response.ok || !response.body) throw new Error('Live view unavailable.');
+        const reader = response.body.getReader();
+        let data = new Uint8Array(0), seen = false;
+        while (true) {
+          const {done, value} = await reader.read();
+          if (done) break;
+          const joined = new Uint8Array(data.length + value.length);
+          joined.set(data); joined.set(value, data.length); data = joined;
+          while (data.length >= 8) {
+            const header = new DataView(data.buffer, data.byteOffset, 8);
+            const number = header.getUint32(0), size = header.getUint32(4);
+            if (data.length < 8 + size) break;
+            if (size) { seen = true; waiting = {number, blob: new Blob([data.slice(8, 8 + size)], {type: 'image/jpeg'})}; draw(); }
+            data = data.subarray(8 + size);
+          }
+          // A quiet page still sends a heartbeat every two seconds.
+          if (seen) { clearTimeout(watchdog); watchdog = setTimeout(() => view.abort(), 10000); }
+        }
+      } catch (_) {}
+      finally {
+        clearTimeout(watchdog); view.abort();
+        live = null; liveShowing = false;
+        if (!document.hidden && !ended) { liveFailures++; setTimeout(watchLive, 1000); }
+      }
+    };
+
     const refreshScreen = async () => {
-      if (document.hidden || ended) return;
+      if (document.hidden || ended || liveShowing) return;
       if (framePending) { frameAgain = true; return; }
       framePending = true;
       try {
@@ -497,11 +573,9 @@ playwright install chromium</pre>
         if (response.status === 304) return;
         if (!response.ok) {if(response.status === 410) endSession(); throw new Error('Session ended or screen unavailable.');}
         const nextTag = response.headers.get('ETag');
-        const url = URL.createObjectURL(await response.blob());
-        const image = new Image(); image.src = url;
-        try { await image.decode(); } catch (error) { URL.revokeObjectURL(url); throw error; }
-        const old = currentFrameUrl; frameTag = nextTag; currentFrameUrl = url; screen.src = url;
-        if (old) URL.revokeObjectURL(old);
+        const picture = await response.blob();
+        if (liveShowing) return;
+        await showPicture(picture); frameTag = nextTag;
       } catch(error) { throw error; }
       finally {
         framePending = false;
@@ -564,7 +638,7 @@ playwright install chromium</pre>
       drainInputs();
     };
 
-    const scheduleScrollFlush = (delay = 24) => {
+    const scheduleScrollFlush = (delay = liveShowing ? 8 : 24) => {
       if (scrollFlushTimer !== null) return;
       scrollFlushTimer = window.setTimeout(flushScrollQueue, delay);
     };
@@ -594,8 +668,8 @@ playwright install chromium</pre>
 
     const flushScrollQueue = async () => {
       scrollFlushTimer = null;
-      if (busy || polling || inputQueue.length) {
-        scheduleScrollFlush(24);
+      if (busy || (polling && !liveShowing) || inputQueue.length) {
+        scheduleScrollFlush(liveShowing ? 8 : 24);
         return;
       }
       if (Math.abs(pendingScrollDelta) < 0.5) return;
@@ -615,6 +689,7 @@ playwright install chromium</pre>
       pendingScrollDelta = 0;
       pendingOuterScrollDelta = 0;
       busy = true;
+      lastScroll = Date.now();
       try {
         const response = await fetch(browser.dataset.commandUrl, {
           method: "POST",
@@ -631,7 +706,7 @@ playwright install chromium</pre>
           const unusedRatio = Math.max(0, 1 - Math.abs(appliedDelta / delta));
           window.scrollBy({top: outerDelta * unusedRatio, left: 0, behavior: "auto"});
         }
-        renderState(state);
+        renderScroll(state);
         refreshScreen().then(() => {loading.hidden = true;}).catch(error => {loading.textContent = error.message; loading.hidden = false;});
       } catch (error) {
         title.textContent = error.message;
@@ -715,8 +790,9 @@ playwright install chromium</pre>
       const rect = screen.getBoundingClientRect();
       const scale = viewportHeight / Math.max(rect.height, 1);
       const touchDelta = touchLastY - event.clientY;
-      const x = (event.clientX - rect.left) * (viewportWidth / rect.width);
-      const y = (event.clientY - rect.top) * (viewportHeight / rect.height);
+      // Like a finger on a real page, a drag keeps moving what it started on.
+      const x = (touchStartX - rect.left) * (viewportWidth / rect.width);
+      const y = (touchStartY - rect.top) * (viewportHeight / rect.height);
       queueScrollDelta(touchDelta * scale, touchDelta, x, y);
       touchLastY = event.clientY;
     }, {passive: false});
@@ -780,11 +856,17 @@ playwright install chromium</pre>
 
     const poll = async () => {
       if (busy || polling || ended || document.hidden || inputQueue.length) return;
+      // Reading the page's details would hold up a scroll that is still going.
+      if (liveShowing && Date.now() - lastScroll < 250) return;
       polling = true;
+      const started = Date.now();
       try {
         const response = await fetch(browser.dataset.stateUrl, {cache: 'no-store', signal: AbortSignal.timeout(15000)});
         if (!response.ok) { if(response.status === 410) endSession(); throw new Error('Session ended or connection unavailable.'); }
-        renderState(await response.json());
+        const state = await response.json();
+        if (lastScroll >= started) Object.assign(state, {scroll_y: remoteScrollY, scroll_max_y: remoteScrollMaxY,
+          scroll_target_x: remoteScrollTargetX, scroll_target_y: remoteScrollTargetY});
+        renderState(state);
         refreshScreen().then(() => {loading.hidden = true;}).catch(error => {loading.textContent = error.message; loading.hidden = false;});
       } catch(error) { loading.textContent = error.message; loading.hidden = false; }
       finally { polling = false; drainInputs(); }
@@ -793,7 +875,11 @@ playwright install chromium</pre>
       await poll();
       if (!ended) setTimeout(pollLoop, document.hidden ? 5000 : Date.now() - lastInteraction < 3000 ? 500 : 2000);
     };
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) {lastInteraction = Date.now(); poll();} });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) { live?.abort(); return; }
+      lastInteraction = Date.now(); liveFailures = 0; watchLive(); poll();
+    });
+    watchLive();
     if (window.matchMedia("(max-width: 720px)").matches) {
       command("viewport", {mode: "mobile"});
     } else {

@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from playwright.sync_api import CDPSession, Error as PlaywrightError, Page, sync_playwright, expect
 from werkzeug.serving import make_server
+from rss_site_bridge import app as core
 from rss_site_bridge.app import _safe_browser_sessions
 from rss_site_bridge import downloaders as d
 from rss_site_bridge.shared_browser import shared_browser
@@ -104,6 +105,9 @@ with TemporaryDirectory() as temp, patch.object(Page, 'route', fixture_route), p
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=True)
             for width in (390, 1440):
+                # The phone size runs without the live view, as when it can't get through, and the wide one with it.
+                live = width > 720
+                core.SAFE_BROWSER_MAX_LIVE_VIEWS = 4 if live else 0
                 FixtureDownloader.added = []
                 with closing(d.connect(app.config['DATABASE_PATH'])) as connection:
                     connection.execute('UPDATE downloaders SET enabled=1, enable_magnets=1')
@@ -353,7 +357,7 @@ with TemporaryDirectory() as temp, patch.object(Page, 'route', fixture_route), p
                     if action == 'key' and payload.get('key') == 'Enter':
                         enter_calls.append(action)
                         original_execute(action, **payload)
-                        failures.update(history=7, screenshot=2)
+                        failures.update(history=7, screenshot=0 if live else 2)
                         raise RuntimeError('Navigation replaced the active renderer after Enter')
                     if failures.get(action, 0):
                         failures[action] -= 1
@@ -373,7 +377,7 @@ with TemporaryDirectory() as temp, patch.object(Page, 'route', fixture_route), p
                     assert failures == {'history': 0, 'screenshot': 0}, failures
                     assert ('command', 400) in responses, responses
                     assert ('state', 503) in responses, responses
-                    assert ('screenshot', 503) in responses, responses
+                    assert (('screenshot', 503) in responses) is not live, responses
                     assert _safe_browser_sessions[session_id] is remote_session and not remote_session.closed
                     assert page.request.get(origin + state_url).status == 200
                     screenshot_url = page.locator('[data-safe-browser]').get_attribute('data-screenshot-url')
