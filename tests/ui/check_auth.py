@@ -41,7 +41,7 @@ with TemporaryDirectory(dir='.test-preview') as temp:
    page.get_by_label('Display name').fill('Updated owner')
    page.get_by_role('button',name='Save profile').click()
    expect(page.get_by_role('status')).to_have_text('Profile saved.')
-   expect(page.locator('.account-identity strong')).to_have_text('Updated owner')
+   expect(page.get_by_label('Display name')).to_have_value('Updated owner')
    page.screenshot(path='.test-preview/auth-profile-mobile.png',full_page=True)
    page.set_viewport_size({'width':1280,'height':900})
    page.screenshot(path='.test-preview/auth-profile-desktop.png',full_page=True)
@@ -56,7 +56,7 @@ with TemporaryDirectory(dir='.test-preview') as temp:
    expect(page.get_by_label('Display name')).to_have_value('Provider fixture')
    page.get_by_role('button',name='Save profile').click()
    expect(page.get_by_label('Display name')).to_have_attribute('readonly','')
-   expect(page.locator('.account-identity strong')).to_have_text('Provider fixture')
+   expect(page.get_by_label('Display name')).to_have_value('Provider fixture')
    page.emulate_media(color_scheme='dark')
    page.screenshot(path='.test-preview/auth-profile-sso-dark.png',full_page=True)
    page.get_by_label('Use name from SSO provider').uncheck()
@@ -104,14 +104,13 @@ with TemporaryDirectory(dir='.test-preview') as temp:
    page.goto(address+'/settings')
    expect(page.get_by_role('button',name='Log out')).to_be_visible()
    page.screenshot(path='.test-preview/auth-settings-mobile.png',full_page=True)
-   page.goto(address+'/feeds')
+   page.wait_for_load_state('networkidle')
    page.evaluate("""async () => {
      await navigator.serviceWorker.register('/service-worker.js', {scope:'/'});
      await navigator.serviceWorker.ready;
      localStorage.setItem('nightfeed.push.device','push-device-survives-logout');
      sessionStorage.setItem('nightfeed-submissions:private-fixture','private-download-state');
    }""")
-   page.goto(address+'/settings')
    page.get_by_role('button',name='Log out').click()
    page.wait_for_url('**/auth/login?sso=off')
    assert page.evaluate("localStorage.getItem('nightfeed.push.device')") == 'push-device-survives-logout'

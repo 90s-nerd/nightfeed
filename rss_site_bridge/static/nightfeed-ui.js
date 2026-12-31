@@ -184,7 +184,7 @@ document.addEventListener('DOMContentLoaded', () => {
       try {
         const url = new URL(link.href);
         if (['http:', 'https:'].includes(url.protocol) && url.origin !== location.origin) {
-          link.append(icon('external'));
+          if (!link.classList.contains('topic-original')) link.append(icon('external'));
           link.title = link.title || 'Opens an external site';
         }
       } catch (_) { /* Relative or unsupported links need no external marker. */ }

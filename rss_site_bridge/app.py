@@ -1369,6 +1369,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         for item in items:
             item["related"] = [other for other in related if other["group_key"] == item["group_key"] and other["id"] != item["id"]]
             item["is_new"] = item["group_new"]
+            item["group_updated"] = any(other["is_updated"] for other in [item, *item["related"]])
             item["label"] = group_label([item, *item["related"]])
             item["feed_count"] = len({other["profile_id"] for other in [item, *item["related"]]})
             # Seeing the title counts for its new or changed related items, too.
@@ -1828,7 +1829,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         if "\\" in value or any(ord(char) < 32 for char in value):
             return fallback
         parsed = urlparse(value)
-        allowed = parsed.path in {"/", "/feeds", fallback}
+        allowed = parsed.path in {"/", "/feeds", fallback} or (profile_id is None and parsed.path == "/settings")
         if profile_id is not None and re.fullmatch(r"/notifications/[1-9]\d*", parsed.path):
             notification = get_notification(Path(app.config["DATABASE_PATH"]), int(parsed.path.rsplit("/", 1)[-1]))
             allowed = notification is not None and notification.profile_id == profile_id

@@ -7,7 +7,7 @@ from unittest.mock import patch
 import sqlite3
 import unittest
 from bs4 import BeautifulSoup
-from rss_site_bridge.app import create_app, create_profile, FeedRequest, FeedEntry, connect_db, init_db, refresh_profile
+from rss_site_bridge.app import topic_label, navigation_summary, create_app, create_profile, FeedRequest, FeedEntry, connect_db, init_db, refresh_profile
 
 
 class TopicSeenTests(unittest.TestCase):
@@ -134,7 +134,7 @@ class TopicSeenTests(unittest.TestCase):
         doc = self.document('/?q=Changed')
         row = doc.select_one('[data-topic-id="1"]')
         self.assertIsNone(row.select_one('.topic-new'))
-        self.assertEqual('Updated', row.select_one('.topic-updated').get_text())
+        self.assertEqual('UPDATED', row.select_one('.topic-updated').get_text())
         self.assertIn('Topic 0', row.select_one('.topic-changes').get_text())
         revision = row['data-topic-revision']
         refresh('Changed title', 'Changed summary')
@@ -162,3 +162,56 @@ class TopicSeenTests(unittest.TestCase):
         self.assertEqual(403, self.client.post(url, json={'browse': 123}, headers=headers).status_code)
         self.assertEqual(40, self.client.post(url, json={'browse': browse}, headers=headers).json['seen'])
         self.assertEqual(['41'], [row['data-topic-id'] for row in self.document('/?new_only=1').select('[data-topic-id]')])
+
+    def test_seen_all_can_be_undone_without_touching_earlier_items(self):
+        self.mark([1, 2])
+        document = self.document()
+        headers = {'X-CSRF-Token': document.select_one('meta[name=topic-csrf]')['content']}
+        browse = document.select_one('[name=browse]')['value']
+        undo = self.client.post('/api/topics/seen-all', json={'browse': browse}, headers=headers).json['undo']
+        self.assertEqual('All caught up', self.document().select_one('h1').get_text())
+        url = '/api/topics/seen-all/undo'
+        self.assertEqual(403, self.client.post(url, json={'undo': undo}).status_code)
+        self.assertEqual(403, self.client.post(url, json={'undo': undo}, headers=headers | {'Origin': 'https://other.example'}).status_code)
+        for bad in (None, 1, 'forged', undo + 'x'):
+            self.assertEqual(403, self.client.post(url, json={'undo': bad}, headers=headers).status_code)
+        self.assertEqual(38, self.client.post(url, json={'undo': undo}, headers=headers).json['restored'])
+        self.assertEqual(38, navigation_summary(self.db)['new_count'])
+        self.assertEqual('38 new', self.document().select_one('h1').get_text())
+
+    def test_navigation_lists_feeds_with_new_and_saved_counts(self):
+        self.mark([1])
+        with closing(connect_db(self.db)) as conn:
+            conn.execute("UPDATE feed_items SET saved_at='2026-10-01T12:00:00+00:00' WHERE id=1")
+            conn.commit()
+        menu = self.document(f'/?feed={self.profile.id}').select_one('#feed-menu')
+        feed = menu.select_one(f'a[href="/?feed={self.profile.id}"]')
+        self.assertEqual('page', feed['aria-current'])
+        self.assertIn('39', feed.get_text())
+        self.assertIn('1', menu.select_one('a[href="/?saved_only=1"]').get_text())
+        with closing(connect_db(self.db)) as conn:
+            conn.execute("UPDATE profiles SET last_status='error', last_error='The page changed.'")
+            conn.commit()
+        document = self.document()
+        self.assertIn('Problem', document.select_one('#feed-menu').get_text())
+        problem = document.select_one('.feed-problem')
+        self.assertIn('The page changed.', problem.get_text())
+        self.assertEqual(f'/profiles/{self.profile.id}', problem.select_one('a')['href'])
+
+    def test_signed_out_pages_do_not_list_feeds(self):
+        page = self.app.test_client().get('/', follow_redirects=True)
+        self.assertNotIn(b'feed-menu', page.data)
+        self.assertNotIn(b'News', page.data)
+
+    def test_rows_open_safely_and_keep_the_original_link(self):
+        row = self.document().select_one('[data-topic-id="40"]')
+        self.assertTrue(row.select_one('.topic-link')['href'].startswith(f'/profiles/{self.profile.id}/items/40/safe'))
+        original = row.select_one('.topic-original')
+        self.assertEqual(('https://example.com/39', '_blank'), (original['href'], original['target']))
+        self.assertEqual('NEW', row.select_one('.topic-new').get_text())
+
+    def test_release_titles_get_a_short_name_and_other_titles_stay_whole(self):
+        self.assertEqual({'name': 'Harbour Lights (2026)', 'details': 'Tamil, Telugu · 4K, 1080p'},
+                         topic_label('Harbour Lights (2026) Tamil + Telugu UHD - [4K, 1080p - AVC - 10GB]'))
+        for title in ('Election results (2026) explained', '[ 4K, 1080p & 720p - AVC ]', 'A plain headline', 'Release notes (2026)'):
+            self.assertEqual({'name': title, 'details': ''}, topic_label(title))
