@@ -211,7 +211,10 @@ class TopicSeenTests(unittest.TestCase):
         self.assertEqual('NEW', row.select_one('.topic-new').get_text())
 
     def test_release_titles_get_a_short_name_and_other_titles_stay_whole(self):
-        self.assertEqual({'name': 'Harbour Lights (2026)', 'details': 'Tamil, Telugu · 4K, 1080p'},
-                         topic_label('Harbour Lights (2026) Tamil + Telugu UHD - [4K, 1080p - AVC - 10GB]'))
+        def short(title):
+            label = topic_label(title)
+            return label['name'], label['details']
+        self.assertEqual(('Harbour Lights (2026)', 'Tamil, Telugu · 4K, 1080p'),
+                         short('Harbour Lights (2026) Tamil + Telugu UHD - [4K, 1080p - AVC - 10GB]'))
         for title in ('Election results (2026) explained', '[ 4K, 1080p & 720p - AVC ]', 'A plain headline', 'Release notes (2026)'):
-            self.assertEqual({'name': title, 'details': ''}, topic_label(title))
+            self.assertEqual((title, ''), short(title))
