@@ -250,6 +250,21 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
                 page.reload();expect(page.locator('[data-assistant-panel]')).to_be_visible()
                 for title in titles:
                     expect(page.locator('[data-assistant-messages]').get_by_role('link',name=title,exact=True)).to_be_visible()
+                expect(page.locator('.assistant-composer-note')).to_be_hidden()
+                # iPhone Duo: the camera and status area cover the top right corner, 84px wide.
+                # Close must also clear it when the browser reports no inset.
+                cdp = context.new_cdp_session(page)
+                overlaps = """() => [...document.querySelectorAll('.assistant-header button,.assistant-tabs button,.assistant-toolbar select,.assistant-toolbar .assistant-icon')]
+                    .filter(el => { const r=el.getBoundingClientRect(); return r.width && r.right > innerWidth-84 && r.top < 170; }).map(el => el.getAttribute('aria-label') || el.textContent)"""
+                for width, height in ((466, 678), (867, 669)):
+                    page.set_viewport_size({'width':width,'height':height})
+                    cdp.send('Emulation.setSafeAreaInsetsOverride', dict(insets=dict(top=0,right=84,bottom=34,left=0)))
+                    assert page.evaluate(overlaps) == [], page.evaluate(overlaps)
+                    page.screenshot(path=str(ROOT / f'.test-preview/assistant-duo-{width}.png'))
+                    cdp.send('Emulation.setSafeAreaInsetsOverride', dict(insets={}))
+                    assert 'Close assistant' not in page.evaluate(overlaps)
+                page.set_viewport_size({'width':390,'height':844})
+                page.screenshot(path=str(ROOT / '.test-preview/assistant-close-mobile-dark.png'))
                 page.get_by_role('button', name='Close assistant').click()
                 expect(page.locator('[data-assistant-panel]')).to_be_hidden()
                 page.goto(address + '/settings/ai/audit')
