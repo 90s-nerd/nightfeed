@@ -55,6 +55,35 @@ class ActivityTests(unittest.TestCase):
         self.assertEqual(ai.text_context_size(history), ai.text_context_size(without_activity))
         self.assertEqual([value['status'] for event,value in events if event=='activity'], ['complete','running','complete'])
 
+    def stream(self, *replies):
+        history, events = [dict(role='user', content='Find something interesting in my stored content')], []
+        queue = list(replies)
+        def complete(config, sent, tools, system, on_delta=None):
+            reply = queue.pop(0)
+            if isinstance(reply, Exception): raise reply
+            for word in reply['content'].split(' '): on_delta(word + ' ')
+            return dict(role='assistant', tool_calls=[], **reply)
+        with patch.object(provider, 'complete', side_effect=complete):
+            ai.run_turn(self.db, self.access, dict(name='Fixture', model='fixture'), history, {}, lambda event, value: events.append((event, json.loads(json.dumps(value)))))
+        return history, events
+
+    def test_only_the_finished_answer_reaches_the_conversation(self):
+        ask = 'The selector is too broad. Would you like me to fix it now?'
+        history, events = self.stream(dict(content=ask), dict(content='Nothing matches **example**.'))
+        shown = [value['content'] for event, value in events if event == 'message' and not value.get('card_only')]
+        self.assertEqual(shown, ['Nothing matches **example**.'])
+        self.assertEqual([step['label'] for step in history[0]['_activity']], ['Draft, not used', 'Wrote the answer'])
+        # Text streamed into a step is exactly what the step keeps.
+        for step in history[0]['_activity']:
+            live = ''.join(value['text'] for event, value in events if event == 'delta' and value['id'] == step['id'])
+            self.assertEqual(live, step['detail'])
+
+    def test_failed_follow_up_keeps_the_first_answer(self):
+        ask = 'The selector is too broad. Would you like me to fix it now?'
+        history, events = self.stream(dict(content=ask), RuntimeError('down'))
+        self.assertEqual([value['content'] for event, value in events if event == 'message'], [ask])
+        self.assertEqual([step['label'] for step in history[0]['_activity']], ['Wrote the answer'])
+
     def test_failed_step_is_not_reported_as_completed(self):
         history = [dict(role='user',content='Find something interesting')]
         replies = [dict(role='assistant',content='',tool_calls=[dict(id='bad',function=dict(name='unknown_tool',arguments='{}'))]),

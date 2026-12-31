@@ -131,7 +131,8 @@ def run():
                         with page.expect_response(lambda response: response.url.endswith(f'/profiles/{original.id}/edit') and response.status == 400):
                             page.locator('[data-dialog-save]').click()
                         page.locator('[data-editor-errors]').wait_for(state='visible')
-                        page.wait_for_load_state()  # The editor's scripts guard unsaved changes only once they have run.
+                        # The errors are in the new page's HTML; its scripts must load before they can guard the draft.
+                        page.wait_for_load_state('load')
                         assert page.locator('[name=cron_expression]').input_value() == 'invalid calendar'
                         assert page.locator('[name=feed_title]').input_value() == f'Edited {theme} {width}'
                         assert get_profile_by_id(db, original.id).feed_title == saved_name

@@ -159,8 +159,9 @@ the same for the other feed” has a referent. Superseded page HTML is dropped f
 the conversation. `permission_question_retried` in the audit history marks a reply
 that asked permission and was sent back to act instead, at most twice per turn.
 
-Chat turns with tool calls include a collapsed **Activity** section. Expand it
-to see public assistant updates, tool names, completion status and concise
+Replies appear once they are finished and do not change afterwards. While the assistant
+works, a status line says what it is doing and a collapsed **Activity** section fills in. Expand it
+to watch the text as it is written, and to see public assistant updates, drafts that were not used, tool names, completion status and concise
 result counts. These steps remain available after reopening the conversation.
 Activity does not expose private model reasoning, raw tool arguments or source
 HTML; the final answer remains separate from the activity trace.
