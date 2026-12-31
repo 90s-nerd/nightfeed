@@ -26,6 +26,11 @@ document.addEventListener('DOMContentLoaded', () => {
   // A page restored from browser history must not reopen the sheet.
   window.addEventListener('pageshow', () => setMenu(false, false));
 
+  // Filters change the address without reloading, so Safe Browser returns to the list as it is now.
+  menu.querySelector('[data-nav-safe-browser]').addEventListener('click', event => {
+    if (location.pathname === '/') event.currentTarget.href = `/safe-browser?return_to=${encodeURIComponent(location.pathname + location.search)}`;
+  });
+
   const form = document.querySelector('.nav-search');
   const input = form?.querySelector('[name=q]');
   if (!form || !input) return;

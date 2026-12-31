@@ -20,7 +20,7 @@
 .nav-icon { width: 20px; height: 20px; flex: none; }
 .nav-actions { flex: 1 0 auto; display: flex; flex-direction: column; padding-top: 2px; }
 .nav-actions .nav-link { color: var(--nf-secondary); }
-.nav-actions .nav-settings { margin-top: auto; }
+.nav-actions .nav-tools { margin-top: auto; }
 .dock, .feed-menu-backdrop, .search-cancel { display: none; }
 .main { width: auto; max-width: 736px; margin: 0 auto; padding: 48px 48px 64px; }
 
@@ -140,7 +140,7 @@ body:not(.focused-browser) .assistant-launcher:hover { background: var(--nf-hove
 body:not(.focused-browser) .assistant-launcher:focus-visible { outline-offset: -3px; }
 body:not(.focused-browser) .assistant-launcher .assistant-companion { flex: none; width: 26px; height: 29px; }
 body:not(.focused-browser) .assistant-launcher .assistant-companion-greeting { position: static; padding: 0; border: 0; background: none; box-shadow: none; font-size: 16px; line-height: 22px; opacity: 1; transform: none; }
-@media (min-width: 768px) { body:has(.assistant-launcher):not(.focused-browser) .nav-actions .nav-link:first-child { margin-bottom: 56px; } }
+@media (min-width: 768px) { body:has(.assistant-launcher):not(.focused-browser) .nav-actions .nav-safe { margin-bottom: 52px; } }
 
 .focused-browser .app-shell { padding-left: 0; }
 .focused-browser .dock { display: none; }
@@ -196,9 +196,9 @@ body:not(.focused-browser) .assistant-launcher .assistant-companion-greeting { p
   .feed-menu-open .sidebar-menu { position: fixed; z-index: 61; left: 0; right: 0; bottom: 0; display: flex; max-height: min(560px, calc(100dvh - 64px)); padding: 16px max(12px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); border-radius: 28px 28px 0 0; background: var(--nf-surface); }
   .feed-menu-open .feed-menu-backdrop { position: fixed; inset: 0; z-index: 60; display: block; border: 0; background: var(--nf-overlay); }
   .sidebar-menu .nav-link { min-height: 50px; }
-  .sidebar-menu .nav-actions { flex: none; flex-direction: row; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--nf-border); }
-  .sidebar-menu .nav-actions .nav-link { flex: 1; color: var(--nf-text); }
-  body .sidebar-menu .nav-actions .nav-settings { margin-top: 0; }
+  .sidebar-menu .nav-actions { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--nf-border); }
+  .sidebar-menu .nav-actions .nav-link { color: var(--nf-text); }
+  body .sidebar-menu .nav-actions .nav-tools { margin-top: 0; }
   .editor-actions { bottom: calc(var(--dock-height) + var(--dock-gap) + 8px); }
   body .refresh-toast { bottom: calc(var(--dock-height) + var(--dock-gap) + 12px); }
 }
@@ -206,4 +206,6 @@ body:not(.focused-browser) .assistant-launcher .assistant-companion-greeting { p
 /* The narrowest phones need the room more than the margin. */
 @media (max-width: 359px) {
   .main, .nav-search { padding-left: 16px; padding-right: 16px; }
+  .sidebar-menu .nav-actions { gap: 0; }
+  .sidebar-menu .nav-actions .nav-link { gap: 8px; padding: 0 6px; }
 }

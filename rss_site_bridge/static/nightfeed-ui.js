@@ -172,9 +172,8 @@ document.addEventListener('DOMContentLoaded', () => {
   window.nightfeedUnread = count => {
     if (!Number.isInteger(count) || count < 0) return;
     document.querySelectorAll('[data-unread-notifications]').forEach(badge => {
-      badge.textContent = count;
+      badge.querySelector('[data-unread-number]').textContent = count;
       badge.hidden = !count;
-      badge.setAttribute('aria-label', `${count} unread notifications`);
     });
   };
   const enhance = () => {
