@@ -220,6 +220,24 @@ class AssistantTests(unittest.TestCase):
         self.assertEqual(self.services.apply(delete['draft_id'])['changed_count'], 111)
         self.assertEqual(self.services.call('get_app_state', {})['total_notifications'], 1)
 
+    def test_delete_all_includes_unread_but_not_later_or_other_feeds(self):
+        feed, private = self.create_feed(), self.create_feed(feed_title='Private')
+        self.seed_notifications(feed.id, 3); self.seed_notifications(private.id, 2)
+        restricted = Services(self.db, Access('key:1', ('app:read','app:write'), (feed.id,)))
+        self.assertEqual(restricted.call('propose_notification_action', dict(action='delete_all'))['payload']['count'], 3)
+        with self.assertRaises(ValueError): restricted.call('propose_notification_action', dict(action='delete_all', feed_id=private.id))
+        scoped = self.services.call('propose_notification_action', dict(action='delete_all', feed_id=feed.id))
+        self.assertEqual(self.services.apply(scoped['draft_id'])['changed_count'], 3)
+        self.assertEqual(self.services.call('count_notifications', dict(status='all', feed_id=private.id))['total_count'], 2)
+        core.mark_notification_read(self.db, 4)
+        everything = self.services.call('propose_notification_action', dict(action='delete_all'))
+        self.assertEqual((everything['payload']['count'], everything['payload']['unread']), (2, 1))
+        self.assertEqual(core.count_unread_notifications(self.db), 1)
+        self.seed_notifications(private.id, 1)
+        self.assertEqual(self.services.apply(everything['draft_id'])['changed_count'], 2)
+        self.assertEqual(core.count_unread_notifications(self.db), 1)
+        with self.assertRaises(ValueError): self.services.call('propose_notification_action', dict(action='delete_all', notification_id=6))
+
     def test_notification_and_topic_actions_enforce_scopes(self):
         feed = self.create_feed()
         private = self.create_feed(feed_title='Private')

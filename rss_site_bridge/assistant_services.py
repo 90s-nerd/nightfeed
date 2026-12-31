@@ -92,7 +92,7 @@ TOOLS = [
     tool('count_notifications', 'Count matching notifications without listing them. Never confuse them with unread topics.', {'status':dict(type='string',enum=['all','unread','read']), 'feed_id':ID,'query':TEXT}),
     tool('list_notifications', 'List notifications without marking read. Exact totals and next_arguments support all pages.', {'status':dict(type='string', enum=['all','unread','read']), 'feed_id':ID,'query':TEXT,**queries.PAGING}),
     tool('get_notification', 'Read a notification without marking it read.', {'notification_id':ID}, ['notification_id']),
-    tool('propose_notification_action', 'Prepare marking notifications read or deletion for user approval. Snapshot only existing matching notifications. Never treat unread topics as notifications.', {'action':dict(type='string', enum=['mark_read','mark_all_read','delete','delete_read']), 'notification_id':ID, 'feed_id':ID}, ['action'], 'app:write'),
+    tool('propose_notification_action', 'Prepare marking notifications read or deletion for user approval. delete_all covers unread and read notifications; delete_read keeps unread ones; both accept a feed_id. Snapshot only existing matching notifications. Never treat unread topics as notifications.', {'action':dict(type='string', enum=['mark_read','mark_all_read','delete','delete_read','delete_all']), 'notification_id':ID, 'feed_id':ID}, ['action'], 'app:write'),
     tool('get_topic', 'Read an accessible saved topic and its seen/saved state, without changing it.', {'item_id':ID}, ['item_id']),
     tool('propose_topic_action', 'Prepare saving/removing a saved topic or marking one/all unread timeline topics read. Does not affect notifications.', {'action':dict(type='string', enum=['save','unsave','mark_read','mark_all_read']), 'item_id':ID, 'feed_id':ID}, ['action'], 'app:write'),
     tool('list_feeds', 'List accessible feeds with exact total_count and next_arguments, refresh health, next refresh and RSS URLs. Filter active/paused or health.', {'query':TEXT,'active':dict(type='boolean'),'status':dict(type='string',enum=['ok','error','idle','disabled']),'limit':queries.PAGING['limit'],'offset':queries.PAGING['offset']}),
@@ -383,7 +383,8 @@ class Services:
             if not rows: raise ValueError('No matching notifications to change.')
             if len(rows)>5000: raise ValueError('Too many notifications. Choose a feed or individual notification.')
             impact = f"{'Mark read' if action.startswith('mark') else 'Delete permanently'}: {len(rows)} notifications. Notifications arriving later are excluded."
-            return self.draft('notifications', dict(action=action, count=len(rows), items=[dict(id=r['id'], title=r['title']) for r in rows[:3]], _notification_ids=[r['id'] for r in rows], impact=impact), permission='app:write')
+            feed = core.get_profile_by_id(self.db, arguments['feed_id']) if arguments.get('feed_id') else None
+            return self.draft('notifications', dict(action=action, count=len(rows), unread=sum(not r['read_at'] for r in rows), feed_title=feed.feed_title if feed else '', items=[dict(id=r['id'], title=r['title']) for r in rows[:3]], _notification_ids=[r['id'] for r in rows], impact=impact), permission='app:write')
         if name == 'get_topic':
             clause, values = self.scope_clause('i')
             with closing(core.connect_db(self.db)) as conn:
@@ -640,7 +641,7 @@ class Services:
                     if self.access.feed_ids and entry['profile_id'] not in self.access.feed_ids: raise ValueError('An item is no longer permitted. Prepare a new proposal.')
                 action = payload['action']
                 where = ' WHERE id IN ('+placeholders+')'
-                if notice and action in ('delete','delete_read'):
+                if notice and action in ('delete','delete_read','delete_all'):
                     if action == 'delete_read': where += ' AND read_at IS NOT NULL'
                     changed = conn.execute('DELETE FROM notifications'+where, ids).rowcount
                 elif notice:

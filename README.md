@@ -64,7 +64,7 @@ tools are only exposed to built-in chat, and approval is bound to that device.
 
 The assistant reads live app counts, including unread notifications, separately from
 unread timeline topics. Ask it to list notifications, read notification details, mark
-one or all read, or delete a notification/read notifications. It can also save or
+one or all read, or delete one, the read ones or all of them, including unread. It can also save or
 unsave a topic and mark one or all unread topics seen. An explicit chat request to
 refresh an existing feed runs immediately; it does not require a second approval.
 Saving or unsaving one topic, marking one topic or notification read, and changing
