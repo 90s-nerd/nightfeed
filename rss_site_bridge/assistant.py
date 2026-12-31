@@ -27,6 +27,8 @@ from . import assistant_audit as audit
 from . import assistant_scope as scope
 from . import assistant_context as memory
 from . import assistant_page as pages
+from . import assistant_cards as cards_text
+from . import assistant_undo
 
 SYSTEM = '''You are Nightfeed's assistant. Help users create and edit feeds, search stored content and understand Nightfeed.
 For item-count questions use get_feed.stored_item_count or count_topics, then answer with only the requested count. Never fetch a source preview or list items to answer a count. Preview counts describe the current source extraction, not stored items. Search total_count is the full match count; returned_count is just a limited sample.
@@ -39,8 +41,8 @@ To repair an existing feed, first call preview_feed with its feed_id and an empt
 Ask for missing schedule, include/exclude filters and notification preferences only when creating a feed, using concise follow-ups. Explain defaults if accepted. When fixing an existing feed keep its settings and do not ask about them.
 When editing call get_feed and pass only changed fields. Do not overwrite unrelated settings.
 For a new feed, propose_feed_change once preferences are settled. To fix or edit an existing feed, propose_feed_change with its feed_id as soon as you know the change. A proposal is NOT a saved feed.
-Nightfeed shows every proposal as a card with Approve and Deny buttons. That card is the only confirmation: never ask in text whether to inspect, check, preview, retry, fix or propose, and never ask users to type yes or no. Do not tell users you cannot act after they confirm.
-When the user must choose between real alternatives, call offer_choices so the answer is a button. Saving or marking a single item read and changing this device's theme are applied immediately without a card; report the result.
+Nightfeed shows every proposal as a card whose buttons name the action, such as Save changes and Not now. That card is the only confirmation: never ask in text whether to inspect, check, preview, retry, fix or propose, and never ask users to type yes or no. Do not tell users you cannot act after they confirm.
+When the user must choose between real alternatives, call offer_choices so the answer is a button. Saving or marking a single item read and changing this device's theme are applied immediately without a card; report the result. Applied changes that can be reversed show an Undo button, so never offer to undo in text.
 You cannot approve your own proposal. Never claim a change succeeded without an application result.
 Timezone changes affect schedules across ALL feeds; displayed dates use device timezone. Get help for UI guidance.
 Only call open_safe_browser on an explicit request to open a stored topic safely. Never open arbitrary URLs.
@@ -82,6 +84,8 @@ def initialize(db):
         ''')
         if 'mcp_public_url' not in {row['name'] for row in conn.execute('PRAGMA table_info(assistant_config)')}:
             conn.execute("ALTER TABLE assistant_config ADD COLUMN mcp_public_url TEXT NOT NULL DEFAULT ''")
+        if 'undo' not in {row['name'] for row in conn.execute('PRAGMA table_info(assistant_drafts)')}:
+            conn.execute("ALTER TABLE assistant_drafts ADD COLUMN undo TEXT NOT NULL DEFAULT ''")
         # Pending browser proposals survive the permission-name migration.
         for old, new in (('mcp:read', 'app:read'), ('mcp:write', 'app:write'), ('mcp:settings', 'app:settings')):
             conn.execute('UPDATE assistant_drafts SET permission=? WHERE permission=?', (new, old))
@@ -234,7 +238,7 @@ def visible_history(history):
         content = message.get('content') or ''
         if message['role'] == 'assistant' and (has_draft or message.get('_card_only') or content.strip() in result_texts): content = ''
         if content or cards or message.get('_images'):
-            visible.append(dict(role=message['role'], content=content, cards=cards, activity=message.get('_activity', []), images=message.get('_images', []),choices=message.get('_choices',[]) if message is history[-1] else [],choice_mode=message.get('_choice_mode','single')))
+            visible.append(dict(role=message['role'], content=content, cards=cards, activity=message.get('_activity', []), images=message.get('_images', []),choices=message.get('_choices',[]) if message is history[-1] else [],choice_mode=message.get('_choice_mode','single'),error=bool(message.get('_error')) and message is history[-1]))
     return visible
 
 
@@ -804,7 +808,40 @@ def register(app):
             usage_row = conn.execute('SELECT details FROM assistant_audit WHERE conversation=? AND principal=? AND kind="provider_request" AND status="ok" ORDER BY id DESC LIMIT 1', (token, access.principal)).fetchone()
             applied = [draft[0] for draft in conn.execute('SELECT id FROM assistant_drafts WHERE conversation=? AND principal=? AND result IS NOT NULL', (token, access.principal))]
             inactive = [draft[0] for draft in conn.execute('SELECT id FROM assistant_drafts WHERE conversation=? AND principal=? AND result IS NULL AND expires<=?', (token, access.principal, time.time()))]
-            return jsonify(id=token, messages=visible_history(json.loads(row['history'])), busy=row['busy_until'] > time.time(), applied_drafts=applied, inactive_drafts=inactive, usage=json.loads(usage_row[0]).get('usage', {}) if usage_row else {})
+            history = json.loads(row['history'])
+            shown = visible_history(history)
+            last_page = next((message.get('_page') for message in reversed(history) if message['role'] == 'user'), None)
+        for message in shown:
+            message['cards'] = [cards_text.present(db, access, card) for card in message['cards']]
+            if message['role'] == 'assistant': message['items'] = cards_text.linked_items(db, access, message['content'])
+        return jsonify(id=token, last_page=last_page, messages=shown, busy=row['busy_until'] > time.time(), applied_drafts=applied, inactive_drafts=inactive, usage=json.loads(usage_row[0]).get('usage', {}) if usage_row else {})
+
+    @bp.get('/api/assistant/starters')
+    def starters_route():
+        service = Services(db, access_from_request(chat=True))
+        context = pages.describe(service, request.args.get('path', ''), request.args.get('search', ''))
+        return jsonify(place=pages.place(context), page=pages.label(context), **pages.starters(service, context))
+
+    @bp.post('/api/assistant/conversations/<token>/undo/<draft_id>')
+    def undo_route(token, draft_id):
+        access = access_from_request(chat=True, conversation=token)
+        with closing(core.connect_db(db)) as conn:
+            row = conn.execute('SELECT busy_until FROM assistant_conversations WHERE id=? AND principal=?', (token, access.principal)).fetchone()
+        if not row: return jsonify(error='Conversation not found.'), 404
+        if row['busy_until'] > time.time(): return jsonify(error='Wait for the reply to finish.'), 409
+        try:
+            result = assistant_undo.undo(Services(db, access), draft_id)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 409
+        with closing(core.connect_db(db)) as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            history = json.loads(conn.execute('SELECT history FROM assistant_conversations WHERE id=?', (token,)).fetchone()['history'])
+            draft = conn.execute('SELECT * FROM assistant_drafts WHERE id=?', (draft_id,)).fetchone()
+            note = memory.outcome_note(draft, 'The user undid this change; the previous values are back.')
+            history.append(dict(role='assistant', content=note, _outcome=note, _card_only=True))
+            conn.execute('UPDATE assistant_conversations SET history=?,updated=? WHERE id=?', (json.dumps(history), time.time(), token))
+            conn.commit()
+        return jsonify(cards_text.present(db, access, dict(kind='result', data=result))['data'])
 
     @bp.post('/api/assistant/conversations/<token>/stop')
     def stop_route(token):
@@ -857,6 +894,8 @@ def register(app):
             if row['busy_until'] > time.time():
                 return jsonify(error='A reply is already in progress.'), 409
             history = memory.compact_sources(json.loads(row['history']))
+            if payload.get('retry') is True and len(history) > 1 and history[-1].get('_error') and history[-2]['role'] == 'user':
+                del history[-2:]  # Replace the failed turn instead of repeating it.
             history.append(dict(role='user', content=payload['message'].strip(), _images=images, _page=pages.label(context)))
             if len(history) > 160 or text_context_size(history) > 500000 or sum(len(i["data_url"]) for m in history for i in m.get("_images", [])) > 32 * 1024 * 1024:
                 return jsonify(error='This conversation is full. Start a new conversation.'), 409
@@ -882,6 +921,8 @@ def register(app):
 
         def emit(event, value):
             if event != 'done': check_active()
+            if event == 'card': value = cards_text.present(db, access, value)
+            if event == 'message': value = dict(value, items=cards_text.linked_items(db, access, value.get('content')))
             try:
                 queue.put((event, value), timeout=1)
             except Exception:
@@ -892,7 +933,7 @@ def register(app):
                 try:
                     run_turn(db, access, config, history, context, emit, checkpoint)
                 except Exception as exc:
-                    message = str(exc) if isinstance(exc, ValueError) else 'The assistant could not finish this request. Retry or use the manual editor.'
+                    message = str(exc) if isinstance(exc, ValueError) else 'I couldn’t finish that. Try again, or make the change yourself in the app.'
                     for item in history:
                         for step in item.get('_activity', []):
                             if step['status'] == 'running': step.update(status='error', detail='This step did not complete.')
@@ -900,7 +941,7 @@ def register(app):
                     # Remove incomplete tool-call sequences before a subsequent turn.
                     while history and history[-1]['role'] in ('tool', 'assistant') and not history[-1].get('_cards'):
                         history.pop()
-                    history.append(dict(role='assistant', content=message))
+                    history.append(dict(role='assistant', content=message, _error=True))
                     try: emit('error', dict(error=message))
                     except ValueError: pass
                 finally:
@@ -949,7 +990,7 @@ def register(app):
             conn.execute('UPDATE assistant_conversations SET history=?,updated=? WHERE id=?', (json.dumps(history), time.time(), token))
             conn.commit()
         audit.record(db, access.principal, 'proposal_denied', conversation=token, draft_id=draft_id)
-        return jsonify(result)
+        return jsonify(cards_text.present(db, access, dict(kind='result', data=result))['data'])
 
     @bp.post('/api/assistant/conversations/<token>/apply/<draft_id>')
     def apply_route(token, draft_id):
@@ -980,7 +1021,7 @@ def register(app):
                     history.append(dict(role='assistant', content=note, _outcome=note, _card_only=True, _cards=[dict(kind='result', data=result)], _applied=draft_id))
                     conn.execute('UPDATE assistant_conversations SET history=?,updated=? WHERE id=? AND busy_until=?', (json.dumps(history), time.time(), token, lease))
                     conn.commit()
-            return jsonify(result)
+            return jsonify(cards_text.present(db, access, dict(kind='result', data=result))['data'])
         except ValueError as exc:
             return jsonify(error=str(exc)), 409
         finally:

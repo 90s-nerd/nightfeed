@@ -162,3 +162,7 @@ body:not(.focused-browser) .assistant-launcher .assistant-companion-greeting { p
   body .refresh-toast { bottom: calc(var(--dock-height) + var(--dock-gap) + 12px); }
 }
 @media (forced-colors: active) { .nav-link.active, .dock { border: 1px solid CanvasText; } }
+/* The narrowest phones need the room more than the margin. */
+@media (max-width: 359px) {
+  .main, .nav-search { padding-left: 16px; padding-right: 16px; }
+}
