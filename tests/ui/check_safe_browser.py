@@ -113,6 +113,7 @@ with TemporaryDirectory() as temp, patch.object(Page, 'route', fixture_route), p
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 authenticate_page(page, app, origin)
                 page.goto(origin + '/settings')
+                if width < 768: page.locator('[data-feed-menu-toggle]').click()
                 expect(page.get_by_role('link', name='Safe Browser')).to_be_visible()
                 assert not page.evaluate('document.documentElement.scrollWidth > innerWidth + 1')
                 page.get_by_role('link', name='Safe Browser').click()

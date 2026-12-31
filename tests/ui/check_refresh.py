@@ -74,7 +74,7 @@ def run():
                                 controls = [dock.locator('[data-feed-menu-toggle]'), dock.locator('[data-search-open]')]
                             else:
                                 assert not page.locator('.dock').is_visible(), (name, width, 'bottom bar beside the sidebar')
-                                controls = [menu.locator('.nav-link', has_text=label) for label in ['Everything', 'Saved', 'Design & technology', 'Follow a site', 'Settings']]
+                                controls = [menu.locator('.nav-link', has_text=label) for label in ['Everything', 'Saved', 'Design & technology', 'Follow a site', 'Notifications', 'Safe Browser', 'Settings']]
                             for control in controls:
                                 assert control.is_visible(), (name, width, str(control))
                                 box = control.bounding_box()
@@ -83,7 +83,7 @@ def run():
                                 assert control.evaluate('(el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }'), (name, width, 'navigation occluded')
                             if width < 768 and name in ['timeline', 'settings']:
                                 controls[0].click()
-                                for label in ['Everything', 'Saved', 'Design & technology', 'Follow a site', 'Settings']:
+                                for label in ['Everything', 'Saved', 'Design & technology', 'Follow a site', 'Notifications', 'Safe Browser', 'Settings']:
                                     link = menu.locator('.nav-link', has_text=label)
                                     assert link.is_visible(), (label, width)
                                     assert link.bounding_box()['height'] >= 44, (label, width)

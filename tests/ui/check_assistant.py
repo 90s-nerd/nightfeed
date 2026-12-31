@@ -270,6 +270,12 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
                 page.reload();expect(page.locator('[data-assistant-panel]')).to_be_visible()
                 for title in titles:
                     expect(page.locator('[data-assistant-messages]').get_by_role('link',name=title,exact=True)).to_be_visible()
+                # The page behind a full-screen chat stays put.
+                page.set_viewport_size({'width':466,'height':678})
+                page.evaluate("document.querySelector('.main').style.minHeight='3000px'")
+                assert page.evaluate("getComputedStyle(document.documentElement).overflowY") == 'hidden'
+                page.mouse.move(200,30);page.mouse.wheel(0,600);page.wait_for_timeout(200)
+                assert page.evaluate('scrollY') == 0
                 # iPhone Duo: the camera and status area cover the top right corner, 84px wide.
                 # Close must also clear it when the browser reports no inset.
                 cdp = context.new_cdp_session(page)

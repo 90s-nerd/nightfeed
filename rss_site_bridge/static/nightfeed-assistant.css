@@ -66,6 +66,6 @@ body.assistant-open .app-shell{padding-right:460px}
 @media(max-width:1100px){body.assistant-open .app-shell{padding-right:0}}
 /* Beside the page there is no camera corner to avoid: close sits at the far right as usual. */
 @media(min-width:1101px){.assistant-header{padding-left:20px}.assistant-header [data-assistant-close]{order:3}}
-@media(max-width:600px){.assistant-panel{width:100%;border:0}.assistant-launcher{bottom:calc(80px + env(safe-area-inset-bottom));right:16px}}
+@media(max-width:600px){:root:has(body.assistant-open){overflow:hidden}.assistant-panel{width:100%;border:0}.assistant-launcher{bottom:calc(80px + env(safe-area-inset-bottom));right:16px}}
 /* The rest starts below a corner cutout, so only short landscape screens need side insets there. */
 @media(max-height:500px){.assistant-messages,.assistant-composer{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}}

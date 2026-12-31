@@ -45,7 +45,7 @@
 <div data-timeline-results>
 <header class="topbar list-header">
   <h1>{% if query %}{{ total }} {{ 'match' if total == 1 else 'matches' }}{% elif saved_only %}Saved{% elif feed %}{{ feed.feed_title }}{% elif new_total %}{{ words[new_total] if new_total < 10 else new_total }} new{% elif profiles %}All caught up{% else %}Welcome{% endif %}</h1>
-  <p>{% if query %}For “{{ query }}”{% if saved_only %} in Saved{% elif feed %} in {{ feed.feed_title }}{% endif %}{% elif saved_only %}Kept until you remove them.{% elif not profiles %}Follow a site and its new items show up here.{% else %}{% if feed %}{{ new_total or 'Nothing' }} new. {% endif %}{% if checked_at %}Checked: {{ checked_at | human_datetime }}{% else %}Not checked yet.{% endif %}{% endif %}</p>
+  <p>{% if query %}For “{{ query }}”{% if saved_only %} in Saved{% elif feed %} in {{ feed.feed_title }}{% endif %}{% elif saved_only %}Kept until you remove them.{% elif not profiles %}Follow a site and its new items show up here.{% else %}{% if feed %}{{ new_total or 'Nothing' }} new. {% endif %}{% if checked_at %}Checked {{ checked_at | human_datetime('since') }}{% else %}Not checked yet{% endif %}{% if next_check %}, next {{ next_check | human_datetime('next') }}{% endif %}{% endif %}</p>
   {% if query %}{% set alert = alerts() | selectattr('state', 'equalto', 'active') | selectattr('config.terms', 'equalto', [query]) | first %}<button type="button" class="list-action" {% if alert %}data-alert-stop="{{ alert.id }}"{% else %}data-alert-query="{{ query }}"{% endif %}>{% if alert %}Stop alert{% else %}Alert me about new matches{% endif %}</button>
   {% elif feed %}<a class="list-action" href="/profiles/{{ feed.id }}?view=configuration">Feed settings</a>
   {% elif not profiles %}<a class="btn btn-primary" href="/compose">Follow a site</a>
@@ -59,7 +59,7 @@
 {% set fresh = items | selectattr('is_new') | list if grouped else items %}
 {% set older = items | rejectattr('is_new') | list if grouped else [] %}
 {% if fresh %}<div class="topic-list {% if grouped %}topic-list-new{% endif %}">{% for item in fresh %}{{ topic_row(item) }}{% endfor %}</div>{% endif %}
-{% if older and (fresh or page == 1) %}<div class="caught-up"><img src="{{ url_for('static', filename='nightfeed-companion.png') }}" width="43" height="48" alt=""><p>{% if fresh %}That’s everything new.{% endif %} {% if next_check %}Next check: {{ next_check | human_datetime }}{% elif not fresh %}Nothing new right now.{% endif %}</p></div>{% endif %}
+{% if older and fresh %}<p class="caught-up">That’s everything new.</p>{% endif %}
 {% if older %}<h2 class="list-divider">Earlier</h2><div class="topic-list">{% for item in older %}{{ topic_row(item) }}{% endfor %}</div>{% endif %}
 {% if not items and profiles %}<p class="empty-state">{% if query or new_only or saved_only %}{% if saved_only and not query %}Nothing saved yet. Tap the bookmark on anything to keep it here.{% else %}No matches. Try other words or filters.{% endif %}{% else %}Nothing here yet. New items show up after the next check.{% endif %}</p>{% endif %}
 {% if pages > 1 %}<nav class="button-row pagination-actions" aria-label="Pages">{% if page > 1 %}<a class="btn btn-secondary" href="{{ page_url(page-1) }}">Previous</a>{% endif %}<span class="meta">Page {{ page }} of {{ pages }}</span>{% if page < pages %}<a class="btn btn-secondary" href="{{ page_url(page+1) }}">Next</a>{% endif %}</nav>{% endif %}

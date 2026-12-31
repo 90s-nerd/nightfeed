@@ -126,7 +126,7 @@ class RefreshEditorTests(unittest.TestCase):
 
     def test_timestamps_expose_absolute_instants_for_browser_locale(self):
         document = BeautifulSoup(self.client.get('/').data, 'html.parser')
-        self.assertEqual(document.select_one('time[data-local-time]')['datetime'], '2026-10-01T12:00:00+00:00')
+        self.assertEqual(document.select_one('.topic-time time[data-local-time]')['datetime'], '2026-10-01T12:00:00+00:00')
 
     def test_empty_unread_badge_is_available_for_async_refresh(self):
         document = BeautifulSoup(self.client.get('/settings').data, 'html.parser')
