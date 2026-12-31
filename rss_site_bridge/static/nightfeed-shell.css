@@ -47,7 +47,7 @@
 .feed-problem span { color: var(--nf-secondary); }
 .feed-problem-full { display: block; margin: 16px 0 20px; padding: 18px; }
 /* The problem card has its own "Try again". */
-main:has(.feed-problem-full) #refresh-feed { display: none; }
+main:has(.feed-problem-full) .topbar-actions:has(#refresh-feed) { display: none; }
 [data-feed-editor=edit] > section { margin: 0; padding: 0; }
 [data-feed-editor=edit] > .editor-actions { position: static; margin-top: 20px; }
 .feed-problem-full h2 { margin: 0 0 4px; font-size: 18px; line-height: 24px; }
