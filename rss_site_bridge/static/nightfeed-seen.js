@@ -30,6 +30,11 @@
     clearTimeout(batchTimer); batchTimer = setTimeout(flush, 1500);
     // Leave NEW visible for this visit; the next visit reads the saved state.
   };
+  // A grouped title stands for its related items, which may be folded away.
+  const qualifyRow = row => {
+    qualify(Number(row.dataset.topicId), row.dataset.topicRevision || '');
+    Object.entries(JSON.parse(row.dataset.topicRelated || '{}')).forEach(([id, revision]) => qualify(Number(id), revision));
+  };
   const exposed = target => {
     if (!active() || !target.isConnected) return false;
     const rect = target.getBoundingClientRect();
@@ -46,7 +51,7 @@
     }
     if (!state.timer) state.timer = setTimeout(() => {
       state.timer = null;
-      if (state.ratio >= .75 && exposed(target)) qualify(id, revision);
+      if (state.ratio >= .75 && exposed(target)) qualifyRow(target.closest('[data-topic-id]'));
     }, 1000);
   };
   const refreshTargets = () => {
@@ -55,7 +60,8 @@
       else evaluate(target, state);
     });
     document.querySelectorAll('[data-topic-id] [data-topic-title]').forEach(target => {
-      if (!target.querySelector('.topic-new, .topic-updated') || targets.has(target)) return;
+      const row = target.closest('[data-topic-id]');
+      if (!(row.querySelector('.topic-new, .topic-updated') || row.dataset.topicRelated) || targets.has(target)) return;
       targets.set(target, {ratio: 0, timer: null}); observer.observe(target);
     });
   };
@@ -87,8 +93,7 @@
   document.addEventListener('click', event => {
     const link = event.target.closest('[data-topic-id] .topic-link, [data-topic-id] .safe-link');
     if (link && !event.defaultPrevented) {
-      const topic = link.closest('[data-topic-id]');
-      qualify(Number(topic.dataset.topicId), topic.dataset.topicRevision || ''); flush();
+      qualifyRow(link.closest('[data-topic-id]')); flush();
     }
   });
   document.addEventListener('click', async event => {
@@ -129,7 +134,7 @@
       button.querySelector('span').textContent = saved ? 'Saved' : 'Save for later';
       const savedCount = document.querySelector('[data-nav-saved]');
       if (savedCount) {
-        savedCount.textContent = Math.max(0, Number(savedCount.textContent) + (saved ? 1 : -1));
+        savedCount.textContent = (await response.json()).saved_count;
         savedCount.hidden = savedCount.textContent === '0';
       }
       document.querySelectorAll(`[data-topic-id="${topic.dataset.topicId}"] [data-topic-save]`).forEach(other => {
