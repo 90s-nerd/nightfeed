@@ -87,10 +87,19 @@ class SiteFeedTests(unittest.TestCase):
         self.assertIn('Found 4 items', found.h1.get_text())
         self.assertEqual(['https://medium.com/x', 'browser', 'https://medium.com/posts.xml'], self.seen)
 
-    def test_a_list_on_the_page_still_comes_first(self):
+    def test_a_feed_with_the_same_items_comes_before_the_page(self):
+        page = '<title>Medium</title><link rel="alternate" type="application/rss+xml" href="/feed/@writer"><main><article><h2><a href="/@writer/old?source=page---0">A pinned old story</a></h2></article>' + ''.join(f'<article><h2><a href="/@writer/story-{i}?source=page---{i + 1}">Story {i} & more — it’s here</a></h2></article>' for i in range(4)) + '</main>'
+        found = self.check('https://medium.com/@writer', {'https://medium.com/@writer': (page, False), FEED: (feed_to_html(RSS), True)})
+        self.assertEqual((FEED, 'Stories by A Writer on Medium'), tuple(found.select_one(f'[name={name}]')['value'] for name in ('source_url', 'feed_title')))
+        self.assertIn('A pinned old story', found.select_one('.follow-other').get_text())
+
+    def test_a_feed_with_other_items_does_not_replace_the_page(self):
         page = '<link rel="alternate" type="application/rss+xml" href="/posts.xml"><main>' + ''.join(f'<h2><a href="/news/{i}">Story number {i} from the harbour</a></h2>' for i in range(5)) + '</main>'
-        self.assertIn('Found 5 items', self.check('https://site.example/x', {'https://site.example/x': (page, False)}).h1.get_text())
-        self.assertEqual(['https://site.example/x'], self.seen)
+        feed = (feed_to_html(RSS).replace('https://medium.com', 'https://site.example'), True)
+        found = self.check('https://site.example/x', {'https://site.example/x': (page, False), 'https://site.example/posts.xml': feed})
+        self.assertIn('Found 5 items', found.h1.get_text())
+        self.assertEqual('https://site.example/x', found.select_one('[name=source_url]')['value'])
+        self.assertEqual(['https://site.example/x', 'https://site.example/posts.xml'], self.seen)
 
     def test_a_host_that_stops_answering_is_not_asked_again(self):
         fetch = Mock(side_effect=ValueError('Upstream connection error: timed out'))

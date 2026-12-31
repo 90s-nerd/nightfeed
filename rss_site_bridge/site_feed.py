@@ -15,6 +15,7 @@ FEED_TYPES = {"application/rss+xml", "application/atom+xml", "application/rdf+xm
 SELECTORS = dict(item_selector="article.feed-entry", title_selector="h2 a", link_selector="h2 a")
 TRACKING = re.compile(r"source|ref|fbclid|gclid|utm_\w+")
 MAX_ADVERTISED = 3
+NEWEST = 3  # This many of the newest entries must be on the page, or the feed covers something else.
 
 
 def local_name(node: Any) -> str:
@@ -105,13 +106,29 @@ def usual_feeds(address: str) -> list[str]:
     return [f"{page.scheme}://{page.netloc}{item}" for item in paths]
 
 
-def first_feed(addresses: list[str], base: Any, fetch: Any, extract: Any) -> Any:
+def comparable(text: str) -> str:
+    return " ".join(re.findall(r"\w+", text.casefold()))
+
+
+def matching(document: Any) -> Any:
+    """Return a check for feeds that list what the page lists. A page often names feeds for the whole site or for comments too."""
+    from bs4 import BeautifulSoup
+    from .feed_finder import MAX_MARKUP, without_scripts
+
+    soup = BeautifulSoup(without_scripts(document.html)[:MAX_MARKUP], "html.parser")
+    titles = {comparable(node.get_text(" ")) for node in soup.find_all(["a", "h1", "h2", "h3", "h4"])}
+    return lambda found: all(comparable(entry.title) in titles for entry in found.entries[:NEWEST])
+
+
+def first_feed(addresses: list[str], base: Any, fetch: Any, extract: Any, accept: Any = None) -> Any:
     """Return the first address that holds a feed with entries, as a list that can be followed."""
     for address in addresses:
         try:
             document = fetch(address, "http")
             if document.is_feed:
-                return feed_list(document, base, extract)
+                found = feed_list(document, base, extract)
+                if found.entries and (accept is None or accept(found)):
+                    return found
         except (ValueError, RuntimeError) as exc:
             if "connection error" in str(exc).lower():
                 return None  # A host that doesn't answer isn't asked again.

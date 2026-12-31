@@ -3,14 +3,14 @@ from __future__ import annotations
 from markupsafe import Markup
 
 from . import grouping
-from .site_feed import FEED_TYPES, advertised_feeds, feed_list, feed_to_html, first_feed, usual_feeds
+from .site_feed import FEED_TYPES, advertised_feeds, feed_list, feed_to_html, first_feed, matching, usual_feeds
 from .downloaders import register as register_downloaders, eligible_profiles, MAX_SUBMISSION_BYTES, encryption_key
 from .downloader_adapters import parse_magnet
 from .push_notifications import register as register_push, initialize as initialize_push, enqueue as enqueue_push
 from itsdangerous import URLSafeTimedSerializer, BadSignature
 from croniter import croniter
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone, tzinfo
 from email.message import EmailMessage
 from email.utils import format_datetime
@@ -4410,7 +4410,8 @@ def classify_refresh_error(exc: BaseException) -> str:
 def look_for_lists(address: str) -> tuple[list[Any], str]:
     """Find lists on a page, over plain HTTP first and then in the browser for pages that need scripts.
 
-    The site's own feed is the way in when it refuses the page, or when no list can be found on it.
+    The site's own feed is the way in when it refuses the page, or when no list can be found on it. It also comes before
+    the page's list when both show the same items, because pages may change their links with every new item.
     """
     from .feed_finder import find_lists
 
@@ -4434,7 +4435,9 @@ def look_for_lists(address: str) -> tuple[list[Any], str]:
                     return [feed], ""
             continue
         if lists:
-            return lists, ""
+            named = advertised_feeds(document)
+            feed = first_feed(named, replace(base, fetch_mode="http"), fetch_html, extract_feed_entries, matching(document)) if named else None
+            return ([feed] if feed else []) + lists, ""
         advertised += [item for item in advertised_feeds(document) if item not in advertised]
     feed = first_feed(advertised, FeedRequest("", address, "", "", "", "", 25, 360, "http"), fetch_html, extract_feed_entries)
     return ([feed], "") if feed else ([], error)
