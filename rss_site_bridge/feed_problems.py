@@ -37,7 +37,7 @@ def explain_page(category: str, error: str = "") -> dict[str, object]:
     if re.search(r"http error: (404|410)", error, re.IGNORECASE):
         return problem("There’s no page at this address.", "Check the address, or open the page in your browser and copy it from there.")
     if re.search(r"http error: (401|403|429)", error, re.IGNORECASE):
-        return problem("The site turned Nightfeed away.", "It may block automatic visits, or need you to sign in. Trying again later sometimes works.")
+        return problem("The site turned Nightfeed away.", "It may block automatic visits, or need you to sign in. If it has an RSS feed, paste the address of that instead.")
     if "expected html" in error.lower() or "response limit" in error.lower():
         return problem("This isn’t a page Nightfeed can read.", "The address opens a file or a very large page. Paste the page that lists the items.")
     if category in {"http_status", "fetch"} or "timed out" in error.lower():
