@@ -491,6 +491,8 @@ Checks and Safe Browser use one full Chromium. Where the server has no screen it
 
 Its profile is the `.browser` folder next to the database, such as `data/rss_site_bridge.browser`. It holds cookies, so treat it like the database: keep it private, and leave it out of backups you share. To forget every site, stop Nightfeed and delete that folder. Set `NIGHTFEED_BROWSER_WINDOW=0` to run without a window, or `1` to require one, for example on a Mac.
 
+Safe Browser blocks known ad servers with [EasyList](https://easylist.to/) (GPLv3 or CC BY-SA 3.0). Nightfeed downloads it from the project's GitHub once a week into the `.adlist` file next to the database. Set `NIGHTFEED_AD_LIST=0` to turn the download off.
+
 ### Live view
 
 Safe Browser sends a new picture whenever the page changes, up to 30 a second, over one long response from `/stream`. A slow connection skips pictures instead of falling behind, and nothing is sent while the tab is hidden. There is no sound. If the live view can't start, or gets through late because a reverse proxy holds it back, the page asks for single screenshots instead, which look choppier.
