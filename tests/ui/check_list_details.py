@@ -79,6 +79,18 @@ with TemporaryDirectory() as temp:
             assert page.evaluate(RING) == 'solid'
             page.locator('.search-settings > summary').tap()
             assert page.evaluate(RING) == 'none'
+
+            # The side Safari keeps free for the camera needs no second gap under the title.
+            page.goto(origin)
+            gap = "() => document.querySelector('.list-divider').getBoundingClientRect().top - document.querySelector('.list-header p').getBoundingClientRect().bottom"
+            assert page.evaluate(gap) > 60
+            cdp = context.new_cdp_session(page)
+            cdp.send('Emulation.setSafeAreaInsetsOverride', {'insets': {'top': 0, 'right': 84, 'bottom': 34, 'left': 0}})
+            assert 8 <= page.evaluate(gap) <= 32, page.evaluate(gap)
+            page.screenshot(path='/tmp/nightfeed-list-details.png')
+            page.locator('[data-search-open]').tap()
+            boxes = [page.locator(selector).bounding_box() for selector in ('.search-settings > summary', '.search-cancel')]
+            assert boxes[0]['x'] + boxes[0]['width'] <= boxes[1]['x'] and boxes[1]['x'] + boxes[1]['width'] <= 466 - 84, boxes
             assert not errors, errors
             browser.close()
     finally:

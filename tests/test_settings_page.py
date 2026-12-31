@@ -73,7 +73,7 @@ class SettingsPageTests(unittest.TestCase):
         # The owl belongs to the assistant alone.
         self.assertEqual([], page.select('main img'))
         with closing(connect_db(self.db)) as conn:
-            conn.execute('UPDATE profiles SET refresh_interval_minutes = 0, last_refreshed_at = NULL')
+            conn.execute("UPDATE profiles SET refresh_interval_minutes = 0, last_refreshed_at = ''")
             conn.commit()
         self.assertEqual('Not checked yet', self.page('/').select_one('.list-header p').get_text())
 

@@ -1,7 +1,8 @@
 /* App frame: feed sidebar on wide screens; one bottom bar and a feed sheet on phones. */
 :root { --side: 296px; --corner: 0px; --corner-height: 0px; --dock-height: 64px; --dock-gap: max(16px, env(safe-area-inset-bottom)); }
-/* iPhone Duo puts its camera and status area over the top right corner, folded and open. */
-@media (max-width: 767px) and (min-width: 440px) and (min-aspect-ratio: 3/5) { :root { --corner: 84px; --corner-height: 170px; } }
+/* iPhone Duo puts its camera and status area over the top right corner, folded and open.
+   Folded, Safari already keeps that whole side free with a safe area, so reserve the corner only when it does not. */
+@media (max-width: 767px) and (min-width: 440px) and (min-aspect-ratio: 3/5) { :root { --corner: max(0px, 84px - env(safe-area-inset-right, 0px)); --corner-height: clamp(0px, (var(--corner) - 24px) * 100, 170px); } }
 @media (min-width: 768px) and (max-width: 940px) and (max-height: 760px) { :root { --side: 272px; --corner: 84px; --corner-height: 170px; } }
 
 .app-shell { display: block; min-height: 100dvh; padding-left: var(--side); }
@@ -163,7 +164,7 @@ body:not(.focused-browser) .assistant-launcher .assistant-companion-greeting { p
   .main > .topbar:first-child { align-content: flex-start; }
   .main > .account-page:first-child > .section:first-child > :is(.account-page-heading, .button-row, h1) { padding-right: max(0px, var(--corner) - 24px); }
   .search-settings-dialog { max-height: calc(100dvh - max(48px, var(--corner-height) + 12px)); }
-  .list-header { margin-bottom: 8px; }
+  .list-header { margin-bottom: 16px; }
   .list-header h1 { font-size: 38px; line-height: 42px; }
 
   .nav-search { margin: 0; padding: calc(24px + env(safe-area-inset-top)) max(24px, var(--corner), env(safe-area-inset-right)) 0 max(24px, env(safe-area-inset-left)); }
@@ -173,7 +174,7 @@ body:not(.focused-browser) .assistant-launcher .assistant-companion-greeting { p
   .search-open .search-cancel { display: block; min-height: 44px; padding: 0; border: 0; background: transparent; font: inherit; font-weight: 500; color: var(--nf-primary); cursor: pointer; }
   .search-open .nav-search .search-settings { grid-column: auto; }
   .nav-search .timeline-query { grid-column: 1; grid-row: 1; }
-  .nav-search .search-settings { position: absolute; top: calc(24px + env(safe-area-inset-top)); right: calc(max(24px, var(--corner)) + 64px); }
+  .nav-search .search-settings { position: absolute; top: calc(24px + env(safe-area-inset-top)); right: calc(max(24px, var(--corner), env(safe-area-inset-right)) + 64px); }
   .search-open .main { padding-top: 20px; }
 
   /* Fade rows out behind the bar. */

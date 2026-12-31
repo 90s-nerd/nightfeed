@@ -53,7 +53,7 @@ with TemporaryDirectory() as temp:
                 # Hold navigation at the browser boundary to inspect the initiating page.
                 page.evaluate('''window.addEventListener('click', event => {
                   const link = event.target.closest('a'); if (!link) return;
-                  window.loadingSnapshot = {busy:link.getAttribute('aria-busy'), text:link.textContent.trim(), spinner:getComputedStyle(link, '::after').content};
+                  window.loadingSnapshot = {busy:link.getAttribute('aria-busy'), text:link.textContent.trim(), spinner:getComputedStyle(link, '::after').content, place:getComputedStyle(link, '::after').position};
                   event.preventDefault();
                 })''')
                 for selector in ('.topic-link', '.nav-link[href="/settings"]'):
@@ -65,6 +65,8 @@ with TemporaryDirectory() as temp:
                     assert state['busy'] == 'true', state
                     assert state['text'] == ('Topic' if selector == '.topic-link' else 'Settings'), state
                     assert state['spinner'] == '\"\"', state
+                    # Beside the text, not over the middle of the row.
+                    assert state['place'] == 'static', state
                     # Cancelled navigation must restore the link for another attempt.
                     expect(page.locator('.action-pending')).to_have_count(0)
                     page.evaluate("selector => nightfeedBusy(document.querySelector(selector), true, '')", selector)

@@ -30,7 +30,7 @@ body, input, select, textarea { color: var(--nf-text); }
 :focus-visible { outline: 3px solid var(--nf-focus); outline-offset: 2px; }
 /* No ring after a tap or click. A field in use still gets a coloured border. */
 @media (forced-colors: none) {
-  :root[data-input=pointer] :focus-visible { outline: none !important; }
+  :root[data-input=pointer] :focus-visible:not([data-selected-item]) { outline: none !important; }
   :root[data-input=pointer] :focus-visible::after { outline: none !important; }
   :root[data-input=pointer] :is(input, textarea, select):focus { border-color: var(--nf-focus) !important; }
 }
@@ -440,11 +440,9 @@ body .settings-toggle-control { appearance: auto; width: 20px; height: 20px; fle
   border-inline-end-color: transparent; border-radius: 50%; vertical-align: middle;
   animation: action-spin .8s linear infinite;
 }
-.nav-link.action-pending .nav-icon { visibility: hidden; }
-.nav-link.action-pending::after { position: absolute; top: 50%; left: 18px; margin: -8px 0 0; }
+/* Links that cover their whole row use ::after for that, so put the spinner back beside the text. */
+body .action-pending.action-pending::after { position: static; inset: auto; flex: none; border-radius: 50%; }
+.nav-link.action-pending::after { margin: 0; }
 .action-announcement { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @keyframes action-spin { to { transform: rotate(360deg); } }
-@media (max-width: 767px) {
-  .nav-link.action-pending::after { top: 8px; left: calc(50% - 8px); margin: 0; }
-}
 @media (prefers-reduced-motion: reduce) { .action-pending::after { animation: none; } }
