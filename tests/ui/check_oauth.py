@@ -99,7 +99,6 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
                     ('/settings/api-keys', 'Back to security', 'keys'),
                     ('/settings/downloaders', 'Back to settings', 'downloaders'),
                     ('/compose', 'Cancel', 'compose'),
-                    (f'/profiles/{profile.id}', 'Back to feeds', 'feed'),
                     (f'/feeds/{profile.feed_token}/view', 'Back to feed', 'xml'),
                 ):
                     page.goto(address + path)

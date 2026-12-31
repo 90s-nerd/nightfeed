@@ -72,16 +72,19 @@
     form.noValidate = true;
     let intervalDraft = interval.value === '0' ? '60' : interval.value;
     let cronDraft = cron.value;
-    mode.value = cron.value.trim() ? 'calendar' : Number(interval.value) === 0 ? 'manual' : 'interval';
+    const preset = () => mode.value.startsWith('every:') ? mode.value.slice(6) : '';
+    const presetFor = value => [...mode.options].some(option => option.value === `every:${value}`) ? `every:${value}` : 'interval';
+    mode.value = cron.value.trim() ? 'calendar' : Number(interval.value) === 0 ? 'manual' : presetFor(interval.value);
     const syncSchedule = (changed = false) => {
       if (changed) {
         if (mode.value === 'calendar') { cron.value = cronDraft; interval.value = intervalDraft; }
-        else { cron.value = ''; interval.value = mode.value === 'manual' ? '0' : intervalDraft; }
+        else { if (preset()) intervalDraft = preset(); cron.value = ''; interval.value = mode.value === 'manual' ? '0' : intervalDraft; }
       }
       form.querySelector('[data-schedule-interval]').hidden = mode.value !== 'interval';
       form.querySelector('[data-schedule-calendar]').hidden = mode.value !== 'calendar';
       cron.required = mode.value === 'calendar';
       interval.min = mode.value === 'interval' ? '1' : '0';
+      form.querySelector('[data-schedule-summary]').hidden = Boolean(preset());
       form.querySelector('[data-schedule-summary]').textContent = mode.value === 'manual'
         ? 'Manual only. Automatic refresh is off.'
         : mode.value === 'calendar' ? 'The calendar expression will be validated on save and uses the timezone in Settings. Manual refresh does not shift calendar times.'
@@ -197,6 +200,13 @@
       if (previewState !== 'ready' || previewFingerprint !== fingerprint()) saveDialog.showModal();
       else submit();
     });
+    // A Fix link can point at a field inside a closed part of the form.
+    const revealTarget = () => {
+      const input = location.hash.length > 1 && form.querySelector(`#${CSS.escape(location.hash.slice(1))}`);
+      if (input) { reveal(input); input.focus(); input.scrollIntoView({block: 'center'}); }
+    };
+    window.addEventListener('hashchange', revealTarget);
+    revealTarget();
     [saveDialog, discardDialog].forEach(dialog => dialog.querySelector('[data-dialog-stay]').addEventListener('click', () => dialog.close()));
     saveDialog.querySelector('[data-dialog-save]').addEventListener('click', () => { saveDialog.close(); submit(); });
     discardDialog.querySelector('[data-dialog-discard]').addEventListener('click', () => {
@@ -268,16 +278,18 @@
     if (button.disabled) return;
     button.disabled = true; window.nightfeedBusy(button);
     window.clearNightfeedNotices();
-    window.nightfeedStatus(status, 'Fetching feed…', 'progress'); status.classList.remove('editor-notice-error');
+    window.nightfeedStatus(status, 'Checking…', 'progress'); status.classList.remove('editor-notice-error');
     try {
       const response = await fetch(refreshForm.action, {method: 'POST', headers: {'X-Requested-With': 'XMLHttpRequest'}});
       const payload = await response.json();
-      if (!response.ok || payload.status === 'error') throw new Error(payload.error || 'Refresh failed. Stored items remain available.');
       const updated = await fetch(location.href);
       if (!updated.ok) throw new Error('Feed refreshed, but the display could not be updated. Reload this page.');
       const doc = new DOMParser().parseFromString(await updated.text(), 'text/html');
+      const problem = doc.querySelector('[data-feed-problem]');
+      document.querySelector('[data-feed-problem]').replaceChildren(...problem.childNodes);
       document.querySelector('[data-feed-status]').replaceChildren(...doc.querySelector('[data-feed-status]').childNodes);
       if (!document.querySelector('[data-feed-editor]')) document.querySelector('[data-feed-content]').replaceChildren(...doc.querySelector('[data-feed-content]').childNodes);
+      if (!response.ok || payload.status === 'error') throw new Error('That check didn’t work. Items you already have are safe.');
       focusLinkedItem();
       window.nightfeedUnread(payload.unread_notifications);
       window.nightfeedStatus(status, payload.message);

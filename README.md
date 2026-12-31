@@ -714,9 +714,22 @@ Feed requests also perform a due-check on access, so if a feed URL is opened aft
 - Top-level page redirects are followed, and successful refreshes save the final canonical listing URL.
 - The upstream response is capped at 2 MB.
 - Only `http` and `https` URLs are accepted.
-- Feed items must stay on the same host as the source page.
+- Feed items must stay on the same host as the source page, unless you allow one other host for that feed (see [Fixing a feed](#fixing-a-feed)).
 - Browser mode is optional and requires Playwright plus a local Chromium install.
 - Browser mode also requires a local environment where Playwright can launch Chromium.
+
+## Feed settings
+
+Open a feed and choose **Feed settings**. The everyday settings come first: name, address, how often to check, and which titles to keep or skip. **Only keep** and **Skip** are the include and exclude filters. Selectors, fetch mode, preview, max items and priority are under **How it reads the site**. The RSS address is under **Manage feed**.
+
+## Fixing a feed
+
+When a check fails, the list shows one line for that feed with a **Fix** button. It opens the feed, which says what went wrong and offers one repair:
+
+- **The links go to a new address:** a site moved, so its links point to another host. **Allow and check now** accepts links to exactly the host that the failed check reported, for this feed only. Changing the feed's address to another host removes the permission.
+- **The page is gone:** change the address.
+- **The page looks different now:** ask the assistant to repair it, or open **How it reads the site** if the assistant is off.
+- **Anything else:** try again. The original error is under **Details**.
 
 ## Timeline and browsing
 

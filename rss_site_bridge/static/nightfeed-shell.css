@@ -45,6 +45,15 @@
 .feed-problem { display: flex; align-items: center; gap: 16px; margin: 0 0 12px; padding: 14px 14px 14px 18px; border-radius: 18px; background: var(--nf-subtle); }
 .feed-problem p { flex: 1; min-width: 0; margin: 0; font-size: 15px; line-height: 21px; overflow-wrap: anywhere; }
 .feed-problem span { color: var(--nf-secondary); }
+.feed-problem-full { display: block; margin: 16px 0 20px; padding: 18px; }
+/* The problem card has its own "Try again". */
+main:has(.feed-problem-full) .topbar-actions:has(#refresh-feed) { display: none; }
+[data-feed-editor=edit] > section { margin: 0; padding: 0; }
+[data-feed-editor=edit] > .editor-actions { position: static; margin-top: 20px; }
+.feed-problem-full h2 { margin: 0 0 4px; font-size: 18px; line-height: 24px; }
+.feed-problem-full .button-row { margin-top: 14px; }
+.feed-problem-full details { margin-top: 12px; font-size: 14px; color: var(--nf-secondary); }
+.feed-problem-full summary { min-height: 32px; display: inline-flex; align-items: center; cursor: pointer; }
 .feed-problem .btn { flex: none; border-radius: 999px; padding-inline: 20px; }
 .topic-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 44px 44px; padding: 15px 0; }
 .topic-row:last-child { border-bottom: 1px solid var(--nf-border); }

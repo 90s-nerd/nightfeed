@@ -516,6 +516,21 @@
   };
   panel.querySelectorAll('[data-assistant-view]').forEach(control => control.addEventListener('click', () => { menu.open = false; switchView(control.dataset.assistantView); if (control.dataset.assistantView === 'chat') input.focus(); else panel.querySelector('[data-assistant-tasks] button').focus(); }));
   panel.querySelector('[data-assistant-close]').addEventListener('click', () => open(false));
+  // A button on the page can ask a question in a new chat. Anything already typed stays in the box.
+  document.addEventListener('click', async event => {
+    const ask = event.target.closest('[data-assistant-ask]');
+    if (!ask || ask.disabled) return;
+    ask.disabled = true;
+    try {
+      if (panel.hidden) await open(true);
+      if (busy || readingImages) { status.textContent = 'Wait for this reply to finish, then ask again.'; return; }
+      switchView('chat'); await load('');
+      const draft = input.value, kept = images;
+      images = []; say(ask.dataset.assistantAsk);
+      input.value = draft; images = kept; renderAttachments(); resize();
+    } catch (error) { status.textContent = error.message; }
+    finally { ask.disabled = false; }
+  });
   panel.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
     const shown = panel.querySelector('.assistant-menu[open],.assistant-shortcuts[open]');

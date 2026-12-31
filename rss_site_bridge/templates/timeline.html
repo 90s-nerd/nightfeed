@@ -51,7 +51,7 @@
   {% elif new_total and not filtered and not selected %}<button type="button" class="list-action" data-topics-seen-all>Mark all seen</button>{% endif %}
 </header>
 {% if not query and not saved_only %}{% set broken = scope | selectattr('active') | selectattr('last_status', 'equalto', 'error') | list %}
-{% for profile in broken[:3] %}<section class="feed-problem" aria-label="Problem with {{ profile.feed_title }}"><p><strong>{{ profile.feed_title }} couldn’t update.</strong> <span>{{ profile.last_error }}</span></p><a class="btn btn-primary" href="/profiles/{{ profile.id }}" aria-label="Fix {{ profile.feed_title }}">Fix</a></section>{% endfor %}
+{% for profile in broken[:3] %}{% set problem = profile | feed_problem %}<section class="feed-problem" aria-label="Problem with {{ profile.feed_title }}"><p><strong>{{ profile.feed_title }} couldn’t update.</strong> <span>{{ problem.title }}</span></p><a class="btn btn-primary" href="/profiles/{{ profile.id }}?view=configuration" aria-label="Fix {{ profile.feed_title }}">Fix</a></section>{% endfor %}
 {% if broken|length > 3 %}<p class="topic-meta"><a class="list-action" href="/feeds">{{ broken|length - 3 }} more {{ 'feed' if broken|length == 4 else 'feeds' }} couldn’t update</a></p>{% endif %}{% endif %}
 {% set grouped = not filtered %}
 {% set fresh = items | selectattr('is_new') | list if grouped else items %}

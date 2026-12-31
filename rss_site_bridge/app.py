@@ -136,6 +136,8 @@ class FeedRequest:
     cron_expression: str = ""
     schedule_timezone: str = "UTC"
     priority: int = 0
+    # A second address the owner has approved for this feed's links. Never taken from submitted values.
+    allowed_link_host: str = ""
 
     def __post_init__(self) -> None:
         selected = tuple(
@@ -206,6 +208,8 @@ class StoredProfile:
     cron_expression: str = ""
     schedule_timezone: str = "UTC"
     priority: int = 0
+    allowed_link_host: str = ""
+    blocked_link_host: str = ""
 
     def to_feed_request(self) -> FeedRequest:
         return FeedRequest(
@@ -226,6 +230,7 @@ class StoredProfile:
             notify_on_success=self.notify_on_success,
             notify_on_failure=self.notify_on_failure,
             notify_failure_categories=self.notify_failure_categories,
+            allowed_link_host=self.allowed_link_host,
         )
 
 
@@ -966,6 +971,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         # Called only by signed-in pages, so sign-in screens never read feed names.
         return {"navigation": lambda: navigation_summary(Path(app.config["DATABASE_PATH"]))}
 
+    app.add_template_filter(feed_problem, "feed_problem")
+
     @app.post("/api/topics/seen")
     def topics_seen_route():
         try:
@@ -1300,6 +1307,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             view=view,
             created=request.args.get("created") == "1",
             saved=request.args.get("saved") == "1",
+            fixed=request.args.get("fixed") == "1",
             preview=preview or [],
             preview_error=preview_error,
             purged=purged,
@@ -1700,6 +1708,21 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 }
             )
         return redirect(url_for("profile_detail", profile_id=profile_id))
+
+    @app.post("/profiles/<int:profile_id>/allow-links")
+    def allow_profile_links_route(profile_id: int) -> Response:
+        db_path = Path(app.config["DATABASE_PATH"])
+        if get_profile_by_id(db_path, profile_id) is None:
+            return Response("Profile not found.", status=404, mimetype="text/plain; charset=utf-8")
+        host = request.form.get("host", "")
+        if not allow_link_host(db_path, profile_id, host):
+            return redirect(url_for("profile_detail", profile_id=profile_id))
+        log_event(logging.INFO, "profile_link_host_allowed", profile_id=profile_id, link_host=host)
+        try:
+            refresh_profile(db_path, profile_id)
+        except (ValueError, RuntimeError) as exc:
+            log_event(logging.WARNING, "profile_manual_refresh_failed", profile_id=profile_id, error=str(exc))
+        return redirect(url_for("profile_detail", profile_id=profile_id, fixed=1))
 
     @app.post("/profiles/<int:profile_id>/edit")
     def edit_profile_route(profile_id: int) -> Response | tuple[str, int]:
@@ -2251,6 +2274,9 @@ def parse_request_values(values: Any, existing_profile: StoredProfile | None = N
         notify_on_success=notify_on_success,
         notify_on_failure=bool(notify_failure_categories),
         notify_failure_categories=notify_failure_categories,
+        # The approval belongs to one source site, so moving the feed elsewhere drops it.
+        allowed_link_host=existing_profile.allowed_link_host
+        if existing_profile is not None and source_host(existing_profile.source_url) == source_host(source_url) else "",
     )
 
 
@@ -2395,7 +2421,7 @@ def extract_feed_entries(
     now = datetime.now(timezone.utc)
     emit_progress(progress, "Extracting entries", "Reading titles and links from matched nodes.")
     container_fallback_used = False
-    extraction_diagnostics: dict[str, Any] = {"has_usable_entries": False, "blocked_link_error": None}
+    extraction_diagnostics: dict[str, Any] = {"has_usable_entries": False, "blocked_link_error": None, "blocked_hosts": {}}
     entries = extract_entries_from_item_nodes(
         nodes,
         config,
@@ -2431,6 +2457,8 @@ def extract_feed_entries(
             error=str(blocked_link_error or "Matched nodes did not contain usable titles and links."),
         )
         if blocked_link_error is not None:
+            hosts = extraction_diagnostics["blocked_hosts"]
+            blocked_link_error.host = max(hosts, key=hosts.get) if hosts else ""
             raise blocked_link_error
         raise ValueError("Matched nodes did not contain usable titles and links.")
     filtered_entries = apply_entry_filters(entries, parsed_filter_rules, parsed_exclude_filter_rules)[: config.max_items]
@@ -2506,7 +2534,7 @@ def extract_entries_from_item_nodes(
             )
         except BlockedTopicLinkError as exc:
             if diagnostics is not None:
-                diagnostics["blocked_link_error"] = exc
+                record_blocked_link(diagnostics, exc)
             continue
         if entry is None:
             continue
@@ -2562,7 +2590,7 @@ def extract_entries_from_link_collections(
                 )
             except BlockedTopicLinkError as exc:
                 if diagnostics is not None:
-                    diagnostics["blocked_link_error"] = exc
+                    record_blocked_link(diagnostics, exc)
                 continue
             if entry is None or entry.link in seen_links:
                 continue
@@ -2821,7 +2849,7 @@ def build_entry_from_nodes(
     if not href:
         return None
 
-    absolute_link = normalize_topic_link(config.source_url, href)
+    absolute_link = normalize_topic_link(config.source_url, href, config.allowed_link_host)
     title = title_text or title_node.get_text(" ", strip=True)
     if not title:
         return None
@@ -2843,16 +2871,27 @@ def build_entry_from_nodes(
 class BlockedTopicLinkError(ValueError):
     """A single link is not allowed in the feed; other links on the page may still be."""
 
+    def __init__(self, message: str, host: str = "") -> None:
+        super().__init__(message)
+        self.host = host
 
-def normalize_topic_link(source_url: str, href: str) -> str:
+
+def record_blocked_link(diagnostics: dict[str, Any], error: BlockedTopicLinkError) -> None:
+    diagnostics["blocked_link_error"] = error
+    if error.host:
+        diagnostics["blocked_hosts"][error.host] = diagnostics["blocked_hosts"].get(error.host, 0) + 1
+
+
+def normalize_topic_link(source_url: str, href: str, allowed_host: str = "") -> str:
     joined = urljoin(source_url, href)
     parsed_source = urlparse(source_url)
     parsed_joined = urlparse(joined)
 
     if parsed_joined.scheme not in {"http", "https"}:
         raise BlockedTopicLinkError("Topic links must resolve to http or https URLs.")
-    if parsed_joined.netloc != parsed_source.netloc:
-        raise BlockedTopicLinkError("Off-site topic links are blocked by default.")
+    if parsed_joined.netloc != parsed_source.netloc and (not allowed_host or parsed_joined.netloc != allowed_host):
+        # A name with sign-in details in it is never offered for approval.
+        raise BlockedTopicLinkError("Off-site topic links are blocked by default.", "" if "@" in parsed_joined.netloc else parsed_joined.netloc[:253])
     return joined
 
 
@@ -3250,6 +3289,8 @@ def init_db(db_path: Path) -> None:
         ensure_column(conn, "profiles", "schedule_timezone", "TEXT NOT NULL DEFAULT 'UTC'")
         conn.execute("UPDATE profiles SET schedule_timezone = (SELECT timezone_name FROM app_settings WHERE id = 1)")
         ensure_column(conn, "profiles", "priority", "INTEGER NOT NULL DEFAULT 0")
+        ensure_column(conn, "profiles", "allowed_link_host", "TEXT NOT NULL DEFAULT ''")
+        ensure_column(conn, "profiles", "blocked_link_host", "TEXT NOT NULL DEFAULT ''")
         conn.execute(
             """
             UPDATE profiles
@@ -3773,10 +3814,10 @@ def refresh_profile(db_path: Path, profile_id: int, *, document: FetchedDocument
             conn.execute(
                 """
                 UPDATE profiles
-                SET last_status = 'error', last_error = ?, last_refreshed_at = ?, refresh_anchor_at = ?, updated_at = ?
+                SET last_status = 'error', last_error = ?, blocked_link_host = ?, last_refreshed_at = ?, refresh_anchor_at = ?, updated_at = ?
                 WHERE id = ?
                 """,
-                (str(exc), now, now, now, profile_id),
+                (str(exc), getattr(exc, "host", ""), now, now, now, profile_id),
             )
             conn.commit()
         failed_profile = get_profile_by_id(db_path, profile_id) or profile
@@ -3850,7 +3891,7 @@ def refresh_profile(db_path: Path, profile_id: int, *, document: FetchedDocument
         conn.execute(
             """
             UPDATE profiles
-            SET source_url = ?, last_status = 'ok', last_error = '', last_refreshed_at = ?, refresh_anchor_at = ?, updated_at = ?
+            SET source_url = ?, last_status = 'ok', last_error = '', blocked_link_host = '', last_refreshed_at = ?, refresh_anchor_at = ?, updated_at = ?
             WHERE id = ?
             """,
             (request_config.source_url, now, now, now, profile_id),
@@ -4117,6 +4158,8 @@ def profile_from_row(row: sqlite3.Row) -> StoredProfile:
         cron_expression=row["cron_expression"],
         schedule_timezone=row["schedule_timezone"],
         priority=row["priority"],
+        allowed_link_host=row["allowed_link_host"],
+        blocked_link_host=row["blocked_link_host"],
     )
 
 
@@ -4273,6 +4316,24 @@ def classify_refresh_error(exc: BaseException) -> str:
     if "smtp" in message:
         return "smtp"
     return "app"
+
+
+def feed_problem(profile: StoredProfile) -> dict[str, str] | None:
+    from .feed_problems import explain
+    if not profile.active or profile.last_status != "error":
+        return None
+    return explain(profile, classify_refresh_error(ValueError(profile.last_error)))
+
+
+def allow_link_host(db_path: Path, profile_id: int, host: str) -> bool:
+    """Approve only the address the last failed check reported, so the approval matches what was shown."""
+    with closing(connect_db(db_path)) as conn:
+        changed = conn.execute(
+            "UPDATE profiles SET allowed_link_host = blocked_link_host, updated_at = ? WHERE id = ? AND blocked_link_host != '' AND blocked_link_host = ?",
+            (utcnow_text(), profile_id, host),
+        ).rowcount
+        conn.commit()
+    return bool(changed)
 
 
 def refresh_notification_message(new_items: int, updated_items: int) -> str:

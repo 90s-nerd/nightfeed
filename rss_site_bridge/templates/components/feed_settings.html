@@ -1,0 +1,35 @@
+{# Settings for a feed that exists. The three sections match the creation steps, so errors open the right one. #}
+{% from 'components/feed_fields.html' import input_field with context %}
+<section data-editor-step="0" aria-label="Feed">
+  {{ input_field('feed_title', 'Name', form.get('feed_title', ''), required=true) }}
+  {{ input_field('source_url', 'Address', form.get('source_url', ''), type='url', required=true, hint='The page that lists the items, starting with http:// or https://.') }}
+</section>
+<section data-editor-step="2" aria-label="Schedule">
+  <div class="field" data-schedule-choice hidden><label for="{{ field_prefix }}schedule_mode">Check</label><select id="{{ field_prefix }}schedule_mode" data-schedule-mode>
+    {% for minutes, label in [(30, 'Every 30 minutes'), (60, 'Every hour'), (180, 'Every 3 hours'), (360, 'Every 6 hours'), (720, 'Every 12 hours'), (1440, 'Once a day')] %}<option value="every:{{ minutes }}">{{ label }}</option>{% endfor %}
+    <option value="interval">Another interval</option><option value="calendar">At set times</option><option value="manual">Only when I ask</option></select></div>
+  <div data-schedule-interval>{{ input_field('refresh_interval_minutes', 'Minutes between checks', form.get('refresh_interval_minutes', 60), type='number', required=true, min=0, max=1440, hint='From 1 to 1440. 0 means only when you ask.') }}</div>
+  <div data-schedule-calendar>{{ input_field('cron_expression', 'Cron schedule', form.get('cron_expression', ''), hint='Five fields: minute hour day month weekday. Example: 0 */2 * * *. Uses the timezone in Settings.') }}</div>
+  <p class="meta" data-schedule-summary></p>
+</section>
+<section data-editor-step="1" aria-label="Items">
+  <div class="field"><div class="field-label"><label for="{{ field_prefix }}filter_rules">Only keep</label><details class="ui-hint"><summary aria-label="Help with filters">?</summary><div class="ui-hint-content" id="{{ field_prefix }}filters-help">Words to look for in titles, one rule per line. Leave empty to keep everything. AND, OR, parentheses, "quoted phrases" and the wildcards * and ? also work.</div></details></div><textarea id="{{ field_prefix }}filter_rules" name="filter_rules" rows="2" aria-describedby="{{ field_prefix }}filters-help">{{ form.get('filter_rules', '') }}</textarea></div>
+  <div class="field"><label for="{{ field_prefix }}exclude_filter_rules">Skip</label><textarea id="{{ field_prefix }}exclude_filter_rules" name="exclude_filter_rules" rows="2" aria-describedby="{{ field_prefix }}filters-help">{{ form.get('exclude_filter_rules', '') }}</textarea></div>
+  <details class="editor-disclosure" data-reads-site {% if preview or preview_error %}open{% endif %}><summary>How it reads the site</summary>
+    <div class="help-heading"><p class="meta">You only need these when a site changes its layout.</p><details class="ui-hint"><summary aria-label="Help with selectors">?</summary><div class="ui-hint-content">
+    <p>Use <code>:scope</code> when the item itself is the title or link. Use <code>&gt;&gt; parent</code> to climb to its parent, for example <code>.title &gt;&gt; parent &gt;&gt; a</code>. CSS selectors such as <code>a:nth-child(2)</code> and <code>a:nth-of-type(2)</code> are supported.</p>
+    <p class="meta">Examples, not guaranteed matches: <code>article, li, .topic-row</code> for items and <code>a</code> for titles and links. Inspect the source page and preview your selectors.</p>
+  </div></details></div>
+    <div class="extraction-layout"><div class="extraction-fields">
+      {{ input_field('item_selector', 'Item selector', form.get('item_selector', ''), required=true) }}
+      {{ input_field('title_selector', 'Title selector', form.get('title_selector', ''), required=true) }}
+      {{ input_field('link_selector', 'Link selector', form.get('link_selector', ''), required=true) }}
+      {{ input_field('summary_selector', 'Summary selector (optional)', form.get('summary_selector', '')) }}
+      {% include 'components/feed_fetch_mode.html' %}
+      {{ input_field('max_items', 'Max items', form.get('max_items', 25), type='number', required=true, min=1, max=100, hint='The most items to read in one check. Items already stored are kept.') }}
+      {{ input_field('priority', 'Feed priority', form.get('priority', 0), type='number', required=true, min=0, max=100, hint='Higher values come first when you sort the list by feed priority.') }}
+      {% if profile.allowed_link_host %}<p class="meta">Links to {{ profile.allowed_link_host }} are allowed. Changing the address to another site removes this.</p>{% endif %}
+    </div>{% include 'components/feed_preview.html' %}</div>
+  </details>
+  {% include 'components/feed_notify.html' %}
+</section>
