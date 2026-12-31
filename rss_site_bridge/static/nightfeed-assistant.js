@@ -1,7 +1,11 @@
 (() => {
   const panel = document.querySelector('[data-assistant-panel]');
   if (!panel) return;
-  const select = panel.querySelector('[data-assistant-conversations]');
+  const recent = panel.querySelector('[data-assistant-recent]');
+  const chatList = panel.querySelector('[data-assistant-conversations]');
+  const menu = panel.querySelector('[data-assistant-menu]');
+  const place = panel.querySelector('[data-assistant-place]');
+  const latest = panel.querySelector('[data-assistant-latest]');
   const messages = panel.querySelector('[data-assistant-messages]');
   const status = panel.querySelector('[data-assistant-status]');
   const form = panel.querySelector('[data-assistant-form]');
@@ -15,12 +19,26 @@
   const attachments = panel.querySelector('[data-assistant-attachments]');
   let images = [], readingImages = false;
   const launcher = document.querySelector('[data-assistant-toggle]');
-  let conversation = '', busy = false, recorder, media, recordTimer, streamingMessage, pendingNavigation = '', turnError = false, activeStream = false, reloadTimer;
+  let conversation = '', busy = false, recorder, media, recordTimer, streamingMessage, pendingNavigation = '', turnError = false, retrying = false, activeStream = false, reloadTimer;
   let recordingCancelled = false, startingRecording = false;
   const stored = key => { try { return sessionStorage.getItem('nightfeed-assistant:' + key); } catch (_) { return null; } };
   const remember = (key, value) => { try { sessionStorage.setItem('nightfeed-assistant:' + key, value); } catch (_) {} };
   const node = (tag, text, cls) => { const el = document.createElement(tag); if (text) el.textContent = text; if (cls) el.className = cls; return el; };
-  const bottom = () => { messages.scrollTop = messages.scrollHeight; };
+  // Follow new content only while the reader is already at the end.
+  let following = true;
+  const nearEnd = () => messages.scrollHeight - messages.scrollTop - messages.clientHeight < 60;
+  const bottom = force => {
+    if (force) following = true;
+    if (following) messages.scrollTop = messages.scrollHeight;
+    latest.hidden = following || nearEnd();
+  };
+  messages.addEventListener('scroll', () => { following = nearEnd(); if (following) latest.hidden = true; }, {passive:true});
+  // Folding, rotating or opening the keyboard keeps the newest message in view.
+  new ResizeObserver(() => { if (following) bottom(); }).observe(messages);
+  latest.addEventListener('click', () => { bottom(true); messages.focus({preventScroll:true}); });
+  const symbol = path => { const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); const shape = document.createElementNS(svg.namespaceURI, 'path'); shape.setAttribute('d', path); svg.append(shape); return svg; };
+  const button = (label, cls, action) => { const el = node('button', label, cls); el.type = 'button'; el.addEventListener('click', action); return el; };
+  const say = text => { if (busy) return; input.value = text; form.requestSubmit(); };
   let activityBox;
   const activity = entry => {
     if (!activityBox) {
@@ -40,19 +58,23 @@
   const deviceContext = () => { let token=''; try { token=localStorage.getItem('nightfeed.push.device') || ''; } catch (_) {} return {device_token:token, appearance:document.documentElement.dataset.theme || 'system'}; };
   // IDs only: the server looks up titles with this account's permissions.
   const visibleItems = () => Array.from(document.querySelectorAll('main [data-topic-id], .item-card[data-topic-id]'), item => Number(item.dataset.topicId)).filter(Number.isSafeInteger).slice(0, 25);
+  // One round button at a time: stop while working, send when there is something to send, else dictate.
+  const showSend = () => {
+    const empty = !input.value.trim() && !images.length, canRecord = Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
+    mic.hidden = !stop.hidden || !canRecord || (!empty && recorder?.state !== 'recording');
+    send.hidden = !stop.hidden || !mic.hidden;
+    send.disabled = busy || readingImages || empty;
+  };
   const setBusy = value => {
     busy = value; panel.dataset.busy = String(value); input.readOnly = value;
     stop.hidden = !value || !conversation;
-    send.hidden = !stop.hidden;
-    send.disabled = value || readingImages || (!input.value.trim() && !images.length);
+    showSend();
     upload.disabled = value || readingImages;
     panel.querySelectorAll('.assistant-remove-image').forEach(button => { button.disabled = value || readingImages; });
     mic.disabled = value || !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder;
     panel.querySelector('[data-assistant-new]').disabled = value;
     panel.querySelector('[data-assistant-delete]').disabled = value || !conversation;
-    select.disabled = value;
-    panel.querySelectorAll('[data-apply-draft]').forEach(button => { if (!button.dataset.applied) button.disabled = value; });
-    messages.querySelectorAll('.task-setup button').forEach(button => { button.disabled=value; });
+    panel.querySelectorAll('[data-assistant-conversations] button,[data-apply-draft],[data-assistant-action],.task-setup button').forEach(control => { control.disabled = value || 'always' in control.dataset; });
   };
   const api = async (path, options = {}) => {
     const response = await fetch(path, options);
@@ -166,10 +188,10 @@
   };
   const message = (role, text, items = []) => {
     const article = node('article', '', 'assistant-message'); article.dataset.role = role;
-    article.append(node('strong', role === 'user' ? 'You' : 'Nightfeed'));
+    article.append(node('span', role === 'user' ? 'You:' : 'Nightfeed:', 'sr-only'));
     const content = node('div');
     if (role === 'assistant') renderReply(content, text); else content.textContent = text;
-    imagePreview(article, items); article.append(content); messages.append(article); bottom();
+    imagePreview(article, items); article.append(content); messages.append(article); bottom(role === 'user');
     return content;
   };
   const choices = (content, values, mode='single') => {
@@ -177,15 +199,15 @@
     const row=node('div','','assistant-choices');
     const selected=new Set(['Nightfeed']);
     for (const value of values) {
-      const button=node('button',value,'btn btn-secondary');button.type='button';
+      const button=node('button',value,'assistant-chip');button.type='button';button.dataset.assistantAction='';
       if (mode==='multi') {
-        button.setAttribute('aria-pressed',String(selected.has(value)));button.disabled=value==='Nightfeed';
+        button.setAttribute('aria-pressed',String(selected.has(value)));if(value==='Nightfeed'){button.dataset.always='';button.disabled=true;}
         button.addEventListener('click',()=>{ if (busy) return; if (selected.has(value)) selected.delete(value);else selected.add(value);button.setAttribute('aria-pressed',String(selected.has(value))); });
       } else button.addEventListener('click',()=>{ if (busy) return;input.value=value;form.requestSubmit(); });
       row.append(button);
     }
     if (mode==='multi') {
-      const next=node('button','Continue','btn btn-primary');next.type='button';
+      const next=node('button','Continue','assistant-button is-main');next.type='button';
       next.addEventListener('click',()=>{ if (busy) return;input.value=selected.has('Push')?(selected.has('Email')?'Push and email':'Push'):selected.has('Email')?'Email':'Nightfeed only';form.requestSubmit(); });row.append(next);
     }
     content.closest('.assistant-message').append(row);
@@ -199,7 +221,144 @@
       target.append(row);
     }
   };
+  // Reflect an applied or undone change on the page behind the panel.
+  const applyEffects = data => {
+    if (['system','light','dark'].includes(data.browser_action?.appearance)) document.dispatchEvent(new CustomEvent('nightfeed:appearance',{detail:data.browser_action.appearance}));
+    if (data.browser_action?.unread_notifications !== undefined) {
+      const action=data.browser_action; window.nightfeedUnread?.(action.unread_notifications);
+      for (const id of action.notification_ids || []) {
+        const row=document.querySelector(`[data-notification-id="${id}"]`); if (!row) continue;
+        if (action.notification_action?.startsWith('delete') || new URL(location.href).searchParams.get('status') === 'unread') row.remove();
+        else { row.classList.remove('notification-unread'); row.querySelector('.notification-dot')?.remove(); row.querySelector(`form[action="/notifications/${id}/read"]`)?.remove(); }
+      }
+    }
+    if (data.browser_action?.topic_action) {
+      const action=data.browser_action;
+      for (const id of action.topic_ids || []) document.querySelectorAll(`[data-topic-id="${id}"]`).forEach(row => {
+        if (['save','unsave'].includes(action.topic_action)) row.querySelectorAll('[data-topic-save]').forEach(button => {
+          const saved=action.topic_action==='save'; button.setAttribute('aria-pressed', String(saved)); button.setAttribute('aria-label', saved ? 'Remove from saved' : 'Save for later');
+          const label=button.querySelector('span'); if (label) label.textContent=saved ? 'Saved' : 'Save for later';
+        });
+        else { row.querySelector('.topic-new')?.remove(); row.querySelector('.topic-updated')?.remove(); }
+      });
+    }
+  };
+  const details = (label, content) => { const more = node('details', '', 'assistant-more'); more.append(node('summary', label), content); more.addEventListener('toggle', () => bottom()); return more; };
+  const rows = entries => {
+    const list = node('dl', '', 'assistant-rows');
+    for (const entry of entries) {
+      const line = node('div'), value = node('dd');
+      if (entry.before !== undefined) value.append(node('del', entry.before), node('span', ' changes to ', 'sr-only'));
+      value.append(node('b', entry.time ? window.nightfeedTasks.date(entry.time) : entry.after));
+      line.append(node('dt', entry.label), value); list.append(line);
+    }
+    return list;
+  };
+  const decide = async (path, working, box, body) => {
+    stopRequested = false; setBusy(true); status.textContent = working;
+    try {
+      const result = await api(`/api/assistant/conversations/${conversation}/${path}/${box.dataset.draftId}`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body || {})});
+      status.textContent = '';
+      if (!stopRequested) resultCard(result, false);
+      return true;
+    } catch (error) { status.textContent = error.message; return false; }
+    finally { setBusy(false); }
+  };
+  const nextSteps = steps => {
+    const list = node('div', '', 'assistant-choices');
+    for (const step of steps) { const chip = button(step.label, 'assistant-chip', () => say(step.prompt)); chip.dataset.assistantAction = ''; chip.disabled = busy; list.append(chip); }
+    return list;
+  };
+  const proposalCard = data => {
+    const view = data.view, box = node('section', '', 'assistant-card assistant-proposal'); box.dataset.draftId = data.draft_id;
+    const heading = node('h3', view.title); heading.id = 'assistant-card-' + data.draft_id; box.setAttribute('aria-labelledby', heading.id); box.append(heading);
+    if (view.note || view.warning) { const note = node('p', view.note ? view.note + ' ' : ''); if (view.warning) note.append(node('strong', view.warning)); box.append(note); }
+    for (const title of view.items || []) box.append(node('p', title));
+    if (view.rows.length) box.append(rows(view.rows));
+    if (view.preview?.items.length) { const list = node('ul'); for (const item of view.preview.items) { const line = node('li'); line.append(item.link ? link(item.title, item.link) : item.title); list.append(line); } box.append(details(view.preview.label, list)); }
+    if (view.technical.length) box.append(details('See the technical details', rows(view.technical)));
+    const approve = button(view.approve, 'assistant-button ' + (view.danger ? 'is-danger' : 'is-main'), () => decide('apply', 'Working on it…', box, deviceContext()));
+    const deny = button(view.deny, 'assistant-button', () => decide('deny', '', box));
+    const actions = node('div', '', 'assistant-buttons'); actions.append(approve, deny); box.append(actions);
+    if (view.alternative) { const other = button(view.alternative.label, 'assistant-link', async () => { if (await decide('deny', '', box)) say(view.alternative.prompt); }); box.append(other); }
+    for (const control of box.querySelectorAll('button')) { control.dataset.applyDraft = data.draft_id; control.disabled = busy; }
+    messages.append(box); bottom();
+    // Never open a tall card at its buttons with the change itself out of view.
+    if (following && box.offsetHeight > messages.clientHeight) { messages.scrollTop += box.getBoundingClientRect().top - messages.getBoundingClientRect().top - 8; following = false; }
+  };
+  const resultCard = (data, replay) => {
+    const view = data.view, existing = Array.from(messages.querySelectorAll('[data-draft-id]')).find(el => el.dataset.draftId === data.draft_id);
+    const box = existing || node('section'); box.className = 'assistant-card assistant-result'; box.dataset.draftId = data.draft_id; box.dataset.tone = view.tone; box.removeAttribute('aria-labelledby'); box.replaceChildren();
+    if (!replay) applyEffects(data);
+    const done = node('div', '', 'assistant-done');
+    if (view.tone === 'success') done.append(symbol('m5 12.5 4.5 4.5L19 7.5'));
+    done.append(node('span', view.headline));
+    if (view.undoable) { const back = button('Undo', '', () => decide('undo', 'Undoing…', box, deviceContext())); back.setAttribute('aria-label', 'Undo: ' + view.headline); back.dataset.applyDraft = data.draft_id; back.disabled = busy; done.append(back); }
+    box.append(done);
+    if (view.detail) box.append(node('p', view.detail));
+    if (view.link && data.url && data.url !== location.pathname + location.search) { const line = node('p'); line.append(link(view.link, data.url)); box.append(line); }
+    // Next steps belong to what just happened, not to every old result.
+    if (view.next.length && !replay) box.append(nextSteps(view.next));
+    if (!existing) messages.append(box); bottom();
+  };
+  const topicHeaders = {'Content-Type':'application/json', 'X-CSRF-Token':document.querySelector('meta[name=topic-csrf]')?.content || ''};
+  const itemRows = (content, items) => {
+    if (!items?.length) return;
+    const known = new Map(items.map(item => [String(item.id), item])), unread = new Map(), lists = new Set();
+    for (const line of content.querySelectorAll('li')) {
+      const anchor = line.querySelector('a[href]'), item = anchor && known.get(new URL(anchor.href).searchParams.get('item'));
+      if (!item || new URL(anchor.href).origin !== location.origin) continue;
+      const text = node('div'), about = node('small'), when = node('span');
+      window.nightfeedTime(when, item.discovered_at, ''); about.append(item.feed_title + ' · ', when); text.append(anchor, about);
+      const save = button('', 'assistant-icon', async () => {
+        const saved = save.getAttribute('aria-pressed') !== 'true'; save.disabled = true;
+        try {
+          await api(`/api/topics/${item.id}/save`, {method:'POST', headers:topicHeaders, body:JSON.stringify({saved})}); show(saved); status.textContent = '';
+          applyEffects({browser_action:{topic_action:saved ? 'save' : 'unsave', topic_ids:[item.id]}});
+        } catch (error) { status.textContent = error.message; }
+        finally { save.disabled = false; }
+      });
+      const show = saved => { save.setAttribute('aria-pressed', String(saved)); save.setAttribute('aria-label', 'Save: ' + anchor.textContent); save.title = saved ? 'Remove from saved' : 'Save for later'; };
+      save.append(symbol('M7 4h10v16l-5-4-5 4Z')); show(item.saved);
+      line.className = 'assistant-item'; line.replaceChildren(text, save); lists.add(line.parentElement);
+      if (!item.seen) unread.set(item.id, item.revision);
+    }
+    for (const list of lists) if (Array.from(list.children).every(line => line.matches('.assistant-item'))) list.classList.add('assistant-items');
+    if (!unread.size) return;
+    const mark = button(unread.size === 1 ? 'Mark it read' : `Mark these ${unread.size} read`, 'assistant-chip', async () => {
+      mark.disabled = true;
+      try {
+        await api('/api/topics/seen', {method:'POST', headers:topicHeaders, body:JSON.stringify({ids:[...unread.keys()], revisions:Object.fromEntries(unread)})});
+        applyEffects({browser_action:{topic_action:'mark_read', topic_ids:[...unread.keys()]}}); mark.textContent = 'Marked read'; status.textContent = '';
+      } catch (error) { mark.disabled = false; status.textContent = error.message; }
+    });
+    const row = node('div', '', 'assistant-choices assistant-item-actions'); row.append(mark); content.closest('.assistant-message').append(row);
+  };
+  const retryButton = (text, sentImages) => {
+    messages.querySelectorAll('[data-assistant-retry]').forEach(row => row.remove());
+    const row = node('div', '', 'assistant-choices'); row.dataset.assistantRetry = '';
+    row.append(button('Try again', 'assistant-button is-main', () => { if (busy) return; retrying = true; images = sentImages.slice(); say(text); }));
+    messages.append(row); bottom();
+  };
+  // What fits the open page, wherever the conversation starts.
+  let starters;
+  const loadStarters = async () => {
+    try { starters = await api('/api/assistant/starters?' + new URLSearchParams({path:location.pathname, search:location.search})); }
+    catch (_) { starters = {place:'', page:null, title:'What can I do for you?', items:[]}; }
+    place.textContent = starters.place;
+  };
+  const showStarters = (lastPage, fresh) => {
+    if (!starters) return;
+    if (fresh) {
+      const box = node('section', '', 'assistant-start'); box.append(node('h2', starters.title));
+      for (const item of starters.items) { const row = button(item.label, '', () => say(item.prompt)); row.dataset.assistantAction = ''; box.append(row); }
+      messages.append(box);
+    } else if (starters.page && JSON.stringify(starters.page) !== JSON.stringify(lastPage) && starters.items.length) {
+      const box = node('section', '', 'assistant-here'); box.append(node('p', starters.title), nextSteps(starters.items.slice(0, 3))); messages.append(box);
+    }
+  };
   const card = ({kind, data}, replay = false) => {
+    if (data.view) { (kind === 'draft' ? proposalCard : resultCard)(data, replay); return; }
     if (kind === 'task_setup') {
       const content=message('assistant',`Would you like to continue setting up your watch for “${data.topic}”?`);
       content.closest('.assistant-message').dataset.setupId=data.setup_id;
@@ -244,27 +403,8 @@
       for (const item of data.items) { const row=node('p'); row.append(link(item.title, item.url), node('small', item.read ? ' · Read' : ' · Unread')); box.append(row); }
       if (data.has_more) box.append(node('small','Ask “show more results” for the next page.'));
     } else if (kind === 'result') {
-      if (data.draft_id) panel.querySelectorAll('[data-apply-draft]').forEach(button => { if (button.dataset.applyDraft === data.draft_id) { button.dataset.applied='1'; button.disabled=true; button.textContent='Applied'; } });
-      if (!replay && ['system','light','dark'].includes(data.browser_action?.appearance)) document.dispatchEvent(new CustomEvent('nightfeed:appearance',{detail:data.browser_action.appearance}));
-      if (!replay && data.browser_action?.unread_notifications !== undefined) {
-        const action=data.browser_action; window.nightfeedUnread?.(action.unread_notifications);
-        for (const id of action.notification_ids || []) {
-          const row=document.querySelector(`[data-notification-id="${id}"]`); if (!row) continue;
-          if (action.notification_action?.startsWith('delete') || new URL(location.href).searchParams.get('status') === 'unread') row.remove();
-          else { row.classList.remove('notification-unread'); row.querySelector('.notification-dot')?.remove(); row.querySelector(`form[action="/notifications/${id}/read"]`)?.remove(); }
-        }
-      }
-      if (!replay && data.browser_action?.topic_action) {
-        const action=data.browser_action;
-        for (const id of action.topic_ids || []) document.querySelectorAll(`[data-topic-id="${id}"]`).forEach(row => {
-          if (['save','unsave'].includes(action.topic_action)) row.querySelectorAll('[data-topic-save]').forEach(button => {
-            const saved=action.topic_action==='save'; button.setAttribute('aria-pressed', String(saved)); button.setAttribute('aria-label', saved ? 'Remove from saved' : 'Save for later');
-            const label=button.querySelector('span'); if (label) label.textContent=saved ? 'Saved' : 'Save for later';
-          });
-          else { row.querySelector('.topic-new')?.remove(); row.querySelector('.topic-updated')?.remove(); }
-        });
-      }
-      box.append(node('h3', 'Nightfeed'), node('p', data.message));
+      if (!replay) applyEffects(data);
+      box.append(node('p', data.message));
       if (data.url) {
         const action = link('Open in Nightfeed ↗', data.url); action.className = 'assistant-action-link';
         box.append(action);
@@ -272,101 +412,39 @@
     } else if (kind === 'help') {
       box.append(node('h3', 'Nightfeed help'));
       for (const article of data.articles) { box.append(link(article.title, article.url), node('p', article.text)); }
-    } else if (kind === 'draft') {
-      box.classList.add('assistant-proposal'); box.dataset.draftId = data.draft_id;
-      box.append(node('h3', 'Nightfeed'));
-      const payload = data.payload;
-      if (data.kind === 'task') {
-        const cfg=payload.config;box.append(node('p',cfg.name),node('p',`Match: ${cfg.terms.join(', ')} · ${cfg.feed_ids?.length?'Selected feeds':'All feeds'} · ${cfg.mode==='once'?'Once':'Every new match'}`),node('p',`Delivery: ${cfg.channels.join(' + ')} · ${cfg.expires_at?'Expires '+window.nightfeedTasks.date(Number(cfg.expires_at)): 'No expiry'}`));
-        if (cfg.required_terms?.length) box.append(node('p','Include: '+cfg.required_terms.join(', ')));
-        if (cfg.exclude_terms?.length) box.append(node('p','Exclude: '+cfg.exclude_terms.join(', ')));
-        if (payload.preview) {
-          const preview=node('details');preview.append(node('summary',`${payload.preview.total_count} existing matches · Preview only`));
-          for (const item of payload.preview.items) preview.append(node('p',item.title));
-          preview.append(node('small','I’ll notify you only about future arrivals.'));box.append(preview);
-        }
-      } else if (data.kind === 'task_state') {
-        box.append(node('p',`${payload.action[0].toUpperCase()+payload.action.slice(1)} “${payload.name}”?`));
-      } else if (data.kind === 'feed_maintenance') {
-        box.append(node('p',`${payload.action[0].toUpperCase()+payload.action.slice(1)} “${payload.feed_title}”?`),node('p',payload.impact));
-      } else if (data.kind === 'feed') {
-        const config = payload.config;
-        box.append(node('p', config.feed_title));
-        box.append(node('p', config.cron_expression ? `Schedule: ${config.cron_expression} (${config.schedule_timezone})` : config.refresh_interval_minutes ? `Every ${config.refresh_interval_minutes} minutes` : 'Manual refresh only'));
-        box.append(node('p', `Include: ${config.filter_rules || 'all titles'} · Exclude: ${config.exclude_filter_rules || 'none'}`));
-        box.append(node('p', payload.email_available ? `Email: successful refresh ${config.notify_on_success ? 'on' : 'off'}; failures ${config.notify_on_failure ? config.notify_failure_categories.join(', ') : 'off'}` : 'Email unavailable until SMTP is configured. Failure preferences are saved for later.'));
-        const preview = node('details'); preview.append(node('summary', 'Preview items')); previews(preview, payload.preview.items); preview.open = Boolean(payload.before); box.append(preview);
-        const detail = node('details'); detail.append(node('summary', 'Configuration changes'));
-        const dl = node('dl');
-        for (const [key, value] of Object.entries(config)) {
-          if (payload.before && JSON.stringify(payload.before[key]) === JSON.stringify(value)) continue;
-          dl.append(node('dt', key.replaceAll('_', ' ')), node('dd', payload.before ? `${JSON.stringify(payload.before[key])} → ${JSON.stringify(value)}` : String(value)));
-        }
-        detail.append(dl); box.append(detail);
-      } else if (data.kind === 'notifications' || data.kind === 'topics') {
-        box.append(node('p', payload.impact));
-        if ((payload.items || []).length && payload.count <= 3) for (const item of payload.items) box.append(node('p', item.title));
-      } else if (data.kind === 'timezone') {
-        box.append(node('p', `${payload.before} → ${payload.timezone_name}`), node('p', payload.impact));
-      } else if (data.kind === 'settings') {
-        box.append(node('p', payload.impact));
-        for (const [key, value] of Object.entries(payload.settings)) {
-          if (payload.before[key] !== value) box.append(node('p', `${key.replaceAll('_', ' ')}: ${String(payload.before[key])} → ${String(value)}`));
-        }
-      } else if (data.kind === 'appearance') {
-        box.append(node('p', `${payload.before} → ${payload.appearance}`), node('p',payload.impact));
-      } else if (data.kind === 'push') {
-        box.append(node('p', payload.impact));
-        for (const [key,value] of Object.entries(payload.preferences)) if (JSON.stringify(payload.before[key])!==JSON.stringify(value)) box.append(node('p',`${key.replaceAll('_',' ')}: ${JSON.stringify(payload.before[key])} → ${JSON.stringify(value)}`));
-      } else if (data.kind === 'active') {
-        box.append(node('p', `${payload.active ? 'Resume' : 'Pause'} ${payload.feed_title ? `“${payload.feed_title}”` : `feed #${payload.feed_id}`}?`));
-      } else box.append(node('p', `Refresh ${payload.feed_title ? `“${payload.feed_title}”` : `feed #${payload.feed_id}`} now?`));
-      const button = node('button', '✓ Approve', 'assistant-decision assistant-approve'); button.type = 'button'; button.dataset.applyDraft = data.draft_id;
-      const deny = node('button', '✕ Deny', 'assistant-decision assistant-deny'); deny.type = 'button'; deny.dataset.applyDraft = data.draft_id;
-      button.disabled = busy;
-      button.addEventListener('click', async () => {
-        stopRequested = false; setBusy(true); status.textContent = 'Applying…';
-        try {
-          const result = await api(`/api/assistant/conversations/${conversation}/apply/${data.draft_id}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(deviceContext())});
-          button.dataset.applied = '1'; button.disabled = true; button.textContent = 'Applied';
-          if (stopRequested) return;
-          card({kind:'result', data:result}); status.textContent = '';
-        } catch (error) { status.textContent = error.message; }
-        finally { setBusy(false); }
-      });
-      deny.addEventListener('click', async () => {
-        setBusy(true); status.textContent = 'Declining…';
-        try {
-          const result = await api(`/api/assistant/conversations/${conversation}/deny/${data.draft_id}`, {method:'POST'});
-          card({kind:'result', data:result}); status.textContent = '';
-        } catch (error) { status.textContent = error.message; }
-        finally { setBusy(false); }
-      });
-      const actions = node('div', '', 'assistant-decisions'); actions.append(button, deny); box.append(actions);
     }
     if (!existing) messages.append(box); bottom();
   };
+  const markChat = () => chatList.querySelectorAll('button').forEach(entry => entry.setAttribute('aria-current', String(entry.dataset.conversationId === conversation)));
   const refreshList = async () => {
     const result = await api('/api/assistant/conversations');
-    select.replaceChildren(new Option('New chat', ''));
-    for (const item of result.conversations) select.add(new Option(item.title, item.id));
-    select.value = conversation;
+    chatList.replaceChildren(...result.conversations.map(item => {
+      const entry = button(item.title, '', () => { menu.open = false; switchView('chat'); load(item.id).catch(error => { status.textContent = error.message; }); });
+      entry.dataset.conversationId = item.id; entry.title = item.title; entry.disabled = busy; return entry;
+    }));
+    recent.hidden = !result.conversations.length; markChat();
   };
   const load = async id => {
     if (id !== conversation) stopVoice();
     clearTimeout(reloadTimer);
-    conversation = id; select.value = id; remember('conversation', id); messages.replaceChildren(); activityBox = null;
+    conversation = id; markChat(); following = true; latest.hidden = true; remember('conversation', id); messages.replaceChildren(); activityBox = null;
     showUsage(null); status.textContent = '';
-    if (!id) { setBusy(false); message('assistant', 'I help with Nightfeed feeds, saved content, notifications, tasks, and settings. Paste a listing URL or tell me what you want to do.'); return; }
+    if (!id) { setBusy(false); showStarters(null, true); return; }
     const result = await api(`/api/assistant/conversations/${id}`);
     if (conversation !== id) return;
     showUsage(result.usage && Object.keys(result.usage).length ? result.usage : null);
-    for (const item of result.messages) { if (item.content || item.images?.length) choices(message(item.role, item.content, item.images || []),item.choices,item.choice_mode); if (item.role === 'user') activityBox = null; (item.activity || []).forEach(activity); (item.cards || []).forEach(value => card(value, true)); }
-    panel.querySelectorAll('[data-apply-draft]').forEach(button => { if ((result.applied_drafts || []).includes(button.dataset.applyDraft)) { button.dataset.applied='1'; button.disabled=true; button.textContent='Applied'; } });
+    let asked;
+    for (const item of result.messages) {
+      if (item.role === 'user') { asked = item; activityBox = null; }
+      if (item.content || item.images?.length) { const content = message(item.role, item.content, item.images || []); itemRows(content, item.items); choices(content, item.choices, item.choice_mode); }
+      (item.activity || []).forEach(activity); (item.cards || []).forEach(value => card(value, true));
+      if (item.error && asked) retryButton(asked.content, asked.images || []);
+    }
+    if (!result.busy) showStarters(result.last_page, !result.messages.length);
     setBusy(result.busy);
     for (const box of messages.querySelectorAll('[data-draft-id]')) {
       if ((result.inactive_drafts || []).includes(box.dataset.draftId) && box.classList.contains('assistant-proposal')) {
-        box.querySelector('.assistant-decisions')?.replaceChildren(node('small', 'This proposal is no longer active.'));
+        box.querySelectorAll('.assistant-buttons,.assistant-link').forEach(row => row.remove()); box.append(node('p', 'No longer active. Ask again if you still want this.'));
       }
     }
     status.textContent = result.busy ? 'Working… You can stop this response.' : '';
@@ -378,10 +456,10 @@
     if (!value) { stopVoice(); recordingCancelled = true; if (recorder?.state === 'recording') recorder.stop(); window.speechSynthesis?.cancel(); launcher.focus(); return; }
     resize();
     try {
-      await refreshList();
+      await Promise.all([refreshList(), loadStarters()]);
       if (!activeStream) {
         const saved = conversation || stored('conversation') || '';
-        await load(Array.from(select.options).some(option => option.value === saved) ? saved : '');
+        await load(Array.from(chatList.children).some(entry => entry.dataset.conversationId === saved) ? saved : '');
       }
       input.focus();
     }
@@ -390,19 +468,22 @@
   document.addEventListener('click', event => { panel.querySelectorAll('details[open]:not(.assistant-activity)').forEach(menu => { if (!menu.contains(event.target)) menu.open = false; }); });
   launcher.addEventListener('click', () => open(panel.hidden));
   const switchView = value => {
-    panel.querySelector('#assistant-chat-view').hidden=value!=='chat';
-    panel.querySelector('#assistant-tasks-view').hidden=value!=='tasks';
-    panel.querySelectorAll('[data-assistant-view]').forEach(button=>{const selected=button.dataset.assistantView===value;button.setAttribute('aria-selected',String(selected));button.tabIndex=selected?0:-1;});
-    if(value==='tasks')window.nightfeedTasks.mount(panel.querySelector('#assistant-tasks-view'));
+    panel.querySelector('[data-assistant-chat]').hidden = value !== 'chat';
+    panel.querySelector('[data-assistant-tasks]').hidden = value !== 'tasks';
+    place.textContent = value === 'tasks' ? 'Tasks' : starters?.place || '';
+    if (value === 'tasks') window.nightfeedTasks.mount(panel.querySelector('[data-assistant-task-pane]'));
   };
-  panel.querySelectorAll('[data-assistant-view]').forEach(button=>{button.addEventListener('click',()=>switchView(button.dataset.assistantView));button.addEventListener('keydown',event=>{if(['ArrowLeft','ArrowRight'].includes(event.key)){event.preventDefault();const value=button.dataset.assistantView==='chat'?'tasks':'chat';switchView(value);panel.querySelector(`[data-assistant-view=${value}]`).focus();}});});
+  panel.querySelectorAll('[data-assistant-view]').forEach(control => control.addEventListener('click', () => { menu.open = false; switchView(control.dataset.assistantView); if (control.dataset.assistantView === 'chat') input.focus(); else panel.querySelector('[data-assistant-tasks] button').focus(); }));
   panel.querySelector('[data-assistant-close]').addEventListener('click', () => open(false));
-  panel.addEventListener('keydown', event => { if (event.key === 'Escape') open(false); });
-  select.addEventListener('change', () => load(select.value).catch(error => { status.textContent = error.message; }));
-  panel.querySelector('[data-assistant-new]').addEventListener('click', () => { load(''); select.value = ''; input.focus(); });
+  panel.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    const shown = panel.querySelector('.assistant-menu[open],.assistant-shortcuts[open]');
+    if (shown) { shown.open = false; shown.querySelector('summary').focus(); } else open(false);
+  });
+  panel.querySelector('[data-assistant-new]').addEventListener('click', () => { menu.open = false; switchView('chat'); load(''); input.focus(); });
   panel.querySelector('[data-assistant-delete]').addEventListener('click', async () => {
-    panel.querySelector('.assistant-chat-menu').open = false;
-    if (!conversation || !window.confirm('Delete this conversation and its pending proposals?')) return;
+    menu.open = false;
+    if (!conversation || !window.confirm('Delete this chat? Changes you already made stay.')) return;
     try { await api(`/api/assistant/conversations/${conversation}`, {method:'DELETE'}); await load(''); await refreshList(); }
     catch (error) { status.textContent = error.message; }
   });
@@ -417,7 +498,7 @@
     finally { stop.disabled = false; }
   });
   form.addEventListener('submit', async event => {
-    event.preventDefault(); if (busy || readingImages || (!input.value.trim() && !images.length)) return;
+    event.preventDefault(); const retry = retrying; retrying = false; if (busy || readingImages || (!input.value.trim() && !images.length)) return;
     const draftText = input.value, text = draftText.trim(), sentImages = images.slice();
     const controller = new AbortController(); turnController = controller; stopRequested = false;
     let accepted = false, rejected = false, completed = false;
@@ -425,14 +506,15 @@
     input.value = ''; images = []; renderAttachments(); resize();
     try {
       if (!conversation) { const result = await api('/api/assistant/conversations', {method:'POST'}); conversation = result.id; remember('conversation', conversation); setBusy(true); }
-      const response = await fetch(`/api/assistant/conversations/${conversation}/messages`, {method:'POST', signal:controller.signal, headers:{'Content-Type':'application/json'}, body:JSON.stringify({message:text, images:sentImages, path:location.pathname, search:location.search, visible_items:visibleItems(), ...deviceContext()})});
+      const response = await fetch(`/api/assistant/conversations/${conversation}/messages`, {method:'POST', signal:controller.signal, headers:{'Content-Type':'application/json'}, body:JSON.stringify({message:text, images:sentImages, retry, path:location.pathname, search:location.search, visible_items:visibleItems(), ...deviceContext()})});
       if (!response.ok) {
         rejected = true;
         const error = await response.json().catch(() => ({}));
         throw new Error(error.error || (response.status === 413 ? 'Request is too large.' : `Request rejected (HTTP ${response.status}).`));
       }
       accepted = true;
-      messages.querySelectorAll('.assistant-choices').forEach(row=>row.remove());
+      if (retry) { const asked = Array.from(messages.querySelectorAll('[data-role=user]')).at(-1); while (asked?.nextSibling) asked.nextSibling.remove(); asked?.remove(); }
+      messages.querySelectorAll('.assistant-choices:not(.assistant-item-actions),.assistant-start,.assistant-here').forEach(row=>row.remove());
       message('user', text, sentImages); activityBox = null; streamingMessage = null; pendingNavigation = ''; turnError = false;
       status.textContent = 'Thinking…';
       const reader = response.body.getReader(), decoder = new TextDecoder(); let buffer = '';
@@ -448,14 +530,14 @@
         if (type === 'delta') { streamingMessage ||= message('assistant', ''); streamingMessage.textContent += value.text; bottom(); }
         if (type === 'message') {
           if (value.card_only) { streamingMessage?.closest('.assistant-message')?.remove(); streamingMessage = null; }
-          else { streamingMessage ||= message('assistant', ''); renderReply(streamingMessage, value.content); choices(streamingMessage,value.choices,value.choice_mode); }
+          else { streamingMessage ||= message('assistant', ''); renderReply(streamingMessage, value.content); itemRows(streamingMessage, value.items); choices(streamingMessage,value.choices,value.choice_mode); }
           bottom();
           if (speak.checked && window.speechSynthesis) {
             speechSynthesis.cancel(); const utterance = new SpeechSynthesisUtterance(value.content);
             speechSynthesis.speak(utterance);
           }
         }
-        if (type === 'error') { turnError = true; status.textContent = value.error; message('assistant', value.error); }
+        if (type === 'error') { turnError = true; status.textContent = ''; message('assistant', value.error); retryButton(text, sentImages); }
         if (type === 'done') { completed = true; setBusy(false); if (pendingNavigation) { remember('open', '1'); location.assign(pendingNavigation); } }
       };
       while (true) {
@@ -464,37 +546,35 @@
         if (done) break;
       }
       if (!completed) throw new Error('The reply stream ended before completion.');
-      if (!turnError) status.textContent = '';
+      status.textContent = '';
       await refreshList();
     } catch (error) {
       if (stopRequested || controller !== turnController) return;
       if (!accepted) { input.value = draftText; images = sentImages; renderAttachments(); resize(); }
-      status.textContent = accepted
-        ? 'Your message was received, but the reply could not finish loading. Reopen this conversation to check its status.'
-        : rejected ? `Not sent. ${error.message}`
+      if (accepted) {
+        status.textContent = 'Connection lost. Getting the reply…';
+        reloadTimer = setTimeout(() => load(conversation).catch(() => { status.textContent = 'Could not reach Nightfeed. Reopen this chat to see the reply.'; }), 1500);
+      } else status.textContent = rejected ? `Not sent. ${error.message}`
         : `Could not confirm delivery. Your draft is preserved. Reopen this conversation before retrying. ${error.message}`;
     }
     finally { if (controller === turnController) { activeStream = false; setBusy(false); resize(); input.focus(); } }
   });
   input.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); form.requestSubmit(); } });
-  const resize = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 180) + 'px'; send.disabled = busy || readingImages || (!input.value.trim() && !images.length); };
+  const resize = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 180) + 'px'; showSend(); };
   input.addEventListener('input', resize);
   window.addEventListener('resize', () => { if (!panel.hidden) resize(); });
-  panel.querySelectorAll('[data-prompt]').forEach(button => button.addEventListener('click', () => { input.value = button.dataset.prompt; button.closest('details').open = false; resize(); input.focus(); }));
   const showUsage = value => {
     const output = panel.querySelector('[data-context-usage]');
     if (!value) {
-      output.textContent = 'Usage appears after this conversation\'s next reply.';
-      panel.querySelector('[data-context-ring]').setAttribute('stroke-dasharray', '0 63');
+      output.textContent = '';
       return;
     }
-    if (!value.available) { output.textContent = 'This provider did not report token usage. See audit history for request sizes and timing.'; panel.querySelector('[data-context-ring]').setAttribute('stroke-dasharray','0 63'); return; }
+    if (!value.available) { output.textContent = 'This provider did not report token usage. See audit history for request sizes and timing.'; return; }
     let text = `${value.input_tokens.toLocaleString()} input · ${value.output_tokens.toLocaleString()} output tokens`;
     if (value.context_window) text += ` · ${Math.round(value.input_tokens / value.context_window * 100)}% of ${value.context_window.toLocaleString()} context window`;
     if (value.cached_tokens) text += ` · ${value.cached_tokens.toLocaleString()} cached`;
     text += value.estimated_usd === null ? ' · Cost unavailable' : ` · Estimated $${value.estimated_usd.toFixed(6)}`;
     output.textContent = text + ' (latest provider request)';
-    panel.querySelector('[data-context-ring]').setAttribute('stroke-dasharray', `${value.context_window ? Math.min(63,63*value.input_tokens/value.context_window) : 0} 63`);
   };
   const stopVoice = () => {
     recordingCancelled = true; clearTimeout(recordTimer);
