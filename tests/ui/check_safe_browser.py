@@ -137,7 +137,10 @@ with TemporaryDirectory() as temp, patch.object(Page, 'route', fixture_route), p
                 expect(page.locator('[data-browser-original]')).to_be_hidden()
                 expect(page.get_by_role('button', name='Back', exact=True)).to_be_disabled()
                 expect(page.get_by_role('button', name='Forward', exact=True)).to_be_disabled()
-                page.wait_for_timeout(100)
+                for _ in range(150):
+                    if waiting:
+                        break
+                    page.wait_for_timeout(100)
                 assert waiting, 'the page has not asked the browser for its state'
                 while waiting:
                     waiting.pop().continue_()
