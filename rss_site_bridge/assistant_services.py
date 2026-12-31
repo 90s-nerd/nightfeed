@@ -19,6 +19,7 @@ from .assistant_audit import record
 from . import push_notifications as push
 from . import assistant_queries as queries
 from . import assistant_context as memory
+from . import assistant_undo as undo
 
 HELP = [
     dict(title='Feeds and RSS', url='/feeds', text='A Nightfeed feed is a saved extraction setup for a website listing page. On refresh, it extracts titles, links and optional summaries using selectors and title filters, stores items in the timeline and publishes RSS for feed readers. RSS is a standard format for following updates. Refresh intervals or cron determine when automatic checks happen; manual-only feeds refresh when requested.'),
@@ -590,6 +591,9 @@ class Services:
                 profile = self.feed(row['profile_id'])
                 if profile_revision(profile) != row['revision']:
                     raise ValueError('Feed changed since this proposal. Prepare a new draft.')
+            # Remember replaced values so the person can take the change back.
+            table, identities = undo.targets(row['kind'], payload, row['profile_id']) if self.access.chat else (None, [])
+            replaced = undo.snapshot(conn, table, identities)
             if row['kind'] == 'task':
                 from . import tasks
                 result=tasks.save(self.db,self.access,payload['config'],payload.get('task_id'),payload.get('revision'),conn=conn)
@@ -702,7 +706,9 @@ class Services:
                 result = dict(message='Refresh requested. Check the feed status before requesting another refresh.', url=f"/profiles/{row['profile_id']}")
             else:
                 raise ValueError('Unsupported draft.')
-            conn.execute('UPDATE assistant_drafts SET result=? WHERE id=?', (json.dumps(result), token))
+            reversal = undo.changes(table, replaced, undo.snapshot(conn, table, identities))
+            if row['kind'] == 'appearance': reversal = dict(appearance=payload['before'])
+            conn.execute('UPDATE assistant_drafts SET result=?,undo=? WHERE id=?', (json.dumps(result), json.dumps(reversal) if reversal else '', token))
             conn.execute('INSERT INTO assistant_actions(principal,kind,draft_id,created) VALUES(?,?,?,?)',
                          (self.access.principal, row['kind'], token, time.time()))
             conn.commit()

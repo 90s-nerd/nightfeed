@@ -39,6 +39,9 @@ def fake_complete(config, history, tools, system, on_delta=None):
         return dict(role='assistant',content='Would you like me to proceed with this basic feed setup now?',tool_calls=[])
     if text == 'yes, go ahead' and any(message.get('content')=='Would you like me to proceed with this basic feed setup now?' for message in history):
         return dict(role='assistant',content='',tool_calls=[dict(id='inspect-setup',type='function',function=dict(name='inspect_source',arguments=json.dumps(dict(source_url=CONFIG['source_url']))))])
+    if text == 'break': raise RuntimeError('provider down')
+    if text == 'skip betas':
+        return dict(role='assistant',content='',tool_calls=[dict(id='skip-betas',type='function',function=dict(name='propose_feed_change',arguments=json.dumps(dict(feed_id=1,config=dict(exclude_filter_rules='beta')))))])
     if text == 'who is the us president?':
         return dict(role='assistant',content=ai.scope.REDIRECT,tool_calls=[])
     name, args = ('search_topics', dict(query='Linux')) if 'search' in text else ('propose_feed_change', dict(config=CONFIG))
@@ -47,6 +50,15 @@ def fake_complete(config, history, tools, system, on_delta=None):
     return dict(role='assistant', content=narration, tool_calls=[dict(id='fixture-' + str(len(history)), type='function', function=dict(name=name, arguments=json.dumps(args)))], _usage=dict(available=True,input_tokens=1200,output_tokens=80,cached_tokens=100,reasoning_tokens=0,context_window=16000,estimated_usd=.001))
 
 
+CURRENT = "(document.querySelector('[data-assistant-conversations] [aria-current=true]')?.dataset.conversationId || '')"
+
+
+def current_chat(page): return page.evaluate(CURRENT)
+
+
+def menu(page, name):
+    page.get_by_label('Chats and tasks', exact=True).click()
+    page.get_by_role('button', name=name, exact=True).click()
 
 
 with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
@@ -107,13 +119,13 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
                 expect(page.get_by_text('I inspected the listing. What should we call the feed?',exact=True)).to_be_visible()
                 expect(page.locator('[data-assistant-messages]')).not_to_contain_text('There is no active proposal')
                 expect(page.locator('.assistant-proposal')).to_have_count(0)
-                page.get_by_role('button',name='New chat',exact=True).click()
+                menu(page,'New chat')
                 for question in ['how are you',"what's your name",'what is a feed']:
                     page.get_by_label('Message',exact=True).fill(question);page.get_by_role('button',name='Send message').click()
                     expect(page.get_by_text(ai.scope.local_reply(dict(content=question)),exact=True)).to_be_visible()
-                page.get_by_role('button',name='New chat',exact=True).click()
+                menu(page,'New chat')
                 image_bytes = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS8sAAAAASUVORK5CYII=')
-                page.get_by_label('Chat shortcuts',exact=True).click()
+                page.get_by_label('More options',exact=True).click()
                 with page.expect_file_chooser() as chooser:
                     page.get_by_role('button',name='Add images',exact=True).click()
                 chooser.value.set_files(dict(name='Upload.png',mimeType='image/png',buffer=image_bytes))
@@ -138,30 +150,30 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
                 page.unroute(rejected_path)
                 page.get_by_label('Message', exact=True).fill('Create a release feed every six hours with no filters.')
                 page.get_by_role('button', name='Send message', exact=True).click()
-                expect(page.get_by_role('button', name='✓ Approve')).to_be_enabled(timeout=15000)
+                expect(page.get_by_role('button', name='Create feed')).to_be_enabled(timeout=15000)
                 expect(page.locator('.assistant-proposal')).to_be_visible()
-                expect(page.get_by_role('button', name='✕ Deny')).to_be_enabled()
+                expect(page.get_by_role('button', name='Not now')).to_be_enabled()
                 self_count = len(core.list_profiles(db))
                 assert self_count == 0, self_count
                 page.locator('[data-assistant-messages]').evaluate('(el) => el.scrollTop = 0')
                 page.screenshot(path=str(ROOT / '.test-preview/assistant-chat-desktop.png'), full_page=True)
-                page.get_by_role('button', name='✓ Approve').click()
-                expect(page.get_by_role('link', name='Open in Nightfeed ↗')).to_be_visible()
+                page.get_by_role('button', name='Create feed').click()
+                expect(page.get_by_role('link', name='Open feed')).to_be_visible()
                 assert len(core.list_profiles(db)) == 1
-                selected_conversation = page.locator('[data-assistant-conversations]').input_value()
+                selected_conversation = current_chat(page)
                 assert selected_conversation
                 page.reload()
                 expect(page.locator('[data-assistant-messages] img[alt="Pasted.png"]')).to_be_visible()
                 expect(page.locator('[data-assistant-panel]')).to_be_visible()
-                expect(page.locator('.assistant-card').get_by_text('Feed created.', exact=True)).to_be_visible()
-                expect(page.locator('[data-assistant-conversations]')).to_have_value(selected_conversation)
+                expect(page.locator('.assistant-result')).to_be_visible()
+                page.wait_for_function(CURRENT+'===' + json.dumps(selected_conversation))
                 page.get_by_role('button', name='Close assistant').click()
                 page.get_by_role('button', name='Open Nightfeed assistant').click()
-                expect(page.locator('[data-assistant-conversations]')).to_have_value(selected_conversation)
+                page.wait_for_function(CURRENT+'===' + json.dumps(selected_conversation))
                 page.get_by_label('Message', exact=True).fill('Search my saved Linux content')
                 page.get_by_role('button', name='Send message', exact=True).click()
                 expect(page.locator('[data-assistant-messages]')).to_contain_text('3 matching items')
-                expect(page.get_by_role('button', name='New chat', exact=True)).to_be_enabled()
+                expect(page.locator('[data-assistant-stop]')).to_be_hidden()
                 activity = page.locator('.assistant-activity').last
                 expect(activity).not_to_have_attribute('open','')
                 activity.locator('summary').focus(); page.keyboard.press('Enter')
@@ -173,27 +185,26 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
                 activity.locator('summary').click()
                 expect(activity).to_contain_text('I’ll search your stored content.')
                 expect(activity).to_contain_text('Matching results: 3')
-                page.get_by_label('Context usage',exact=True).click()
+                page.get_by_label('More options',exact=True).click()
                 expect(page.locator('[data-context-usage]')).to_contain_text('1,200 input')
                 expect(page.locator('[data-context-usage]')).to_contain_text('Estimated $0.001000')
-                page.get_by_label('Context usage',exact=True).click()
+                page.get_by_label('More options',exact=True).click()
                 page.get_by_label('Message',exact=True).fill('Who is the US president?');page.get_by_role('button',name='Send message').click()
                 expect(page.get_by_text(ai.scope.REDIRECT,exact=True)).to_be_visible()
                 expect(page.locator('.assistant-proposal')).to_have_count(0)
                 page.get_by_label('Message',exact=True).fill('Search my saved Linux content');page.get_by_role('button',name='Send message').click()
                 expect(page.locator('[data-assistant-stop]')).to_be_hidden()
-                page.get_by_label('Context usage',exact=True).click()
+                page.get_by_label('More options',exact=True).click()
                 expect(page.locator('[data-context-usage]')).to_contain_text('1,200 input')
-                previous_chat=page.locator('[data-assistant-conversations]').input_value()
-                page.get_by_role('button',name='New chat',exact=True).click()
-                expect(page.locator('[data-assistant-conversations]')).to_have_value('')
-                expect(page.locator('[data-context-usage]')).to_have_text("Usage appears after this conversation's next reply.")
-                expect(page.locator('[data-context-ring]')).to_have_attribute('stroke-dasharray','0 63')
-                page.locator('[data-assistant-conversations]').select_option(previous_chat)
+                previous_chat=current_chat(page)
+                menu(page,'New chat')
+                assert not current_chat(page)
+                expect(page.locator('[data-context-usage]')).to_have_text('')
+                page.get_by_label('Chats and tasks',exact=True).click();page.locator('[data-assistant-conversations] button').first.click()
                 expect(page.locator('[data-context-usage]')).to_contain_text('1,200 input')
-                page.get_by_label('Context usage',exact=True).click()
+                page.get_by_label('More options',exact=True).click()
 
-                page.get_by_label('Context usage',exact=True).click()
+                page.get_by_label('More options',exact=True).click()
                 expect(page.locator('[data-assistant-voice]')).to_have_count(0)
                 page.evaluate('''() => {
                   navigator.mediaDevices.getUserMedia=async () => {
@@ -253,11 +264,10 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
                 page.reload();expect(page.locator('[data-assistant-panel]')).to_be_visible()
                 for title in titles:
                     expect(page.locator('[data-assistant-messages]').get_by_role('link',name=title,exact=True)).to_be_visible()
-                expect(page.locator('.assistant-composer-note')).to_be_hidden()
                 # iPhone Duo: the camera and status area cover the top right corner, 84px wide.
                 # Close must also clear it when the browser reports no inset.
                 cdp = context.new_cdp_session(page)
-                overlaps = """() => [...document.querySelectorAll('.assistant-header button,.assistant-tabs button,.assistant-toolbar select,.assistant-toolbar .assistant-icon')]
+                overlaps = """() => [...document.querySelectorAll('.assistant-header button,.assistant-panel summary')]
                     .filter(el => { const r=el.getBoundingClientRect(); return r.width && r.right > innerWidth-84 && r.top < 170; }).map(el => el.getAttribute('aria-label') || el.textContent)"""
                 for width, height in ((466, 678), (867, 669)):
                     page.set_viewport_size({'width':width,'height':height})
@@ -268,6 +278,30 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
                     assert 'Close assistant' not in page.evaluate(overlaps)
                 page.set_viewport_size({'width':390,'height':844})
                 page.screenshot(path=str(ROOT / '.test-preview/assistant-close-mobile-dark.png'))
+                # Every page opens with its own things to tap.
+                for path, place, label in (('/tasks','Tasks',''),('/settings','Settings','Change the theme'),('/profiles/1','Release tracker','Check it now')):
+                    page.goto(address + path);menu(page,'New chat')
+                    expect(page.locator('[data-assistant-place]')).to_have_text(place)
+                    if label: expect(page.get_by_role('button',name=label,exact=True)).to_be_visible()
+                # The change comes first, then Undo; a failed turn can be tried again.
+                composer.fill('Skip betas');composer.press('Enter')
+                expect(page.locator('.assistant-proposal')).to_contain_text('titles with “beta”')
+                page.get_by_role('button',name='Save changes',exact=True).click()
+                expect(page.locator('.assistant-result')).to_contain_text('Release tracker is updated')
+                assert core.get_profile_by_id(db,1).exclude_filter_rules == 'beta'
+                page.locator('.assistant-result').get_by_role('button',name='Undo').click()
+                expect(page.locator('.assistant-result')).to_contain_text('Undone')
+                assert core.get_profile_by_id(db,1).exclude_filter_rules == ''
+                composer.fill('Break');composer.press('Enter')
+                page.get_by_role('button',name='Try again',exact=True).click()
+                expect(page.locator('[data-assistant-stop]')).to_be_hidden()
+                expect(page.get_by_role('button',name='Try again',exact=True)).to_have_count(1)
+                expect(page.locator('[data-role=user]')).to_have_count(2)
+                # Items can be saved inside the answer.
+                composer.fill('Show items in this feed');composer.press('Enter')
+                save=page.locator('.assistant-panel').get_by_role('button',name='Save',exact=False).first
+                save.click();expect(save).to_have_attribute('aria-pressed','true')
+                with closing(core.connect_db(db)) as conn: assert conn.execute('SELECT COUNT(*) FROM feed_items WHERE saved_at IS NOT NULL').fetchone()[0] == 1
                 page.get_by_role('button', name='Close assistant').click()
                 expect(page.locator('[data-assistant-panel]')).to_be_hidden()
                 page.goto(address + '/settings/ai/audit')
