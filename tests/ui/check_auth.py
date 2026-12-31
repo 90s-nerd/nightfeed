@@ -101,9 +101,9 @@ with TemporaryDirectory(dir='.test-preview') as temp:
    page.screenshot(path='.test-preview/auth-api-keys-desktop.png',full_page=True)
    page.set_viewport_size({'width':390,'height':844})
    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
-   page.locator('.account-menu > summary').click()
-   expect(page.get_by_role('link',name='Manage profile')).to_be_visible()
-   page.screenshot(path='.test-preview/auth-account-menu-mobile.png',full_page=True)
+   page.goto(address+'/settings')
+   expect(page.get_by_role('button',name='Log out')).to_be_visible()
+   page.screenshot(path='.test-preview/auth-settings-mobile.png',full_page=True)
    page.goto(address+'/feeds')
    page.evaluate("""async () => {
      await navigator.serviceWorker.register('/service-worker.js', {scope:'/'});
@@ -111,7 +111,7 @@ with TemporaryDirectory(dir='.test-preview') as temp:
      localStorage.setItem('nightfeed.push.device','push-device-survives-logout');
      sessionStorage.setItem('nightfeed-submissions:private-fixture','private-download-state');
    }""")
-   page.locator('.account-menu > summary').click()
+   page.goto(address+'/settings')
    page.get_by_role('button',name='Log out').click()
    page.wait_for_url('**/auth/login?sso=off')
    assert page.evaluate("localStorage.getItem('nightfeed.push.device')") == 'push-device-survives-logout'
@@ -149,13 +149,13 @@ with TemporaryDirectory(dir='.test-preview') as temp:
    page.get_by_role('button',name='Sign in',exact=True).click();page.wait_for_url(address+'/feeds')
    # Let the initial passive check finish before changing expiry in the fixture.
    page.wait_for_timeout(100)
-   page.locator('.account-menu > summary').click()
+   page.goto(address+'/settings')
    page.get_by_role('button',name='Log out').click()
    page.wait_for_url('**/auth/login?sso=off')
    page.set_viewport_size({'width':390,'height':844})
    page.screenshot(path='.test-preview/auth-login-mobile.png',full_page=True)
    assert not errors,errors
    browser.close()
-   print('Browser checks passed: onboarding, desktop/mobile layout, profile editing, SSO name policy, dark theme, account menu, settings save, AJAX CSRF, scoped key creation, logout preserves push worker/token and clears private submission state, back navigation and login; no JS errors.')
+   print('Browser checks passed: onboarding, desktop/mobile layout, profile editing, SSO name policy, dark theme, settings sign-out, settings save, AJAX CSRF, scoped key creation, logout preserves push worker/token and clears private submission state, back navigation and login; no JS errors.')
  finally:
   server.shutdown();thread.join(5)

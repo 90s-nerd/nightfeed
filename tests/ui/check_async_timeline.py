@@ -36,6 +36,10 @@ def run():
                     page.goto(origin)
                     page.evaluate("window.originalSearch = document.querySelector('#search'); window.marker = 'same document';")
                     search = page.locator('#search')
+                    if width == 390:
+                        expect(search).to_be_hidden()
+                        page.locator('[data-search-open]').click()
+                        expect(search).to_be_focused()
                     reset = page.get_by_role('button', name='Reset search and filters')
                     expect(reset).to_be_hidden()
                     search.fill('Story 0')
@@ -45,8 +49,7 @@ def run():
                     expect(search).to_be_focused()
                     assert page.evaluate("originalSearch === document.querySelector('#search') && marker === 'same document'")
                     assert page.evaluate('originalSearch.selectionStart') == 7
-                    assert page.locator('.external-icon').count() == 10
-                    assert page.locator('.privacy-icon').count() == 10
+                    assert page.locator('.topic-link[href*="/safe"]').count() == 10
                     page.locator('.reading-filters summary').click()
                     expect(page.get_by_role('dialog', name='Search settings')).to_be_visible()
                     feed_option = page.locator('.search-settings-panel .check-option').filter(has=page.locator('[name=feed]'))

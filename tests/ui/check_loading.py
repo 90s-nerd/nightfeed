@@ -56,7 +56,7 @@ with TemporaryDirectory() as temp:
                   window.loadingSnapshot = {busy:link.getAttribute('aria-busy'), text:link.textContent.trim(), spinner:getComputedStyle(link, '::after').content};
                   event.preventDefault();
                 })''')
-                for selector in ('.safe-link', '.nav-link[href="/safe-browser"]'):
+                for selector in ('.topic-link', '.dock-search'):
                     link = page.locator(selector).first
                     link.click()
                     state = page.evaluate('window.loadingSnapshot')

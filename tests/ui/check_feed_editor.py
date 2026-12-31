@@ -170,9 +170,9 @@ def run():
                             assert page.get_by_text('Stored story', exact=True).is_visible()
                         page.get_by_role('button', name='Refresh now').click()
                         page.locator('[data-items-view]').get_by_text('A previewed story', exact=True).wait_for()
-                        assert page.locator('[data-unread-notifications]').is_visible()
-                        assert int(page.locator('[data-unread-notifications]').inner_text()) > 0
                         assert page.url.endswith('view=items')
+                        page.goto(origin + '/settings')
+                        assert int(page.locator('[data-unread-notifications]').inner_text()) > 0
                         # Refresh inserts an item, so remove only the fixture insertion between runs.
                         with closing(connect_db(db)) as conn:
                             conn.execute("DELETE FROM feed_items WHERE profile_id=? AND link='https://example.com/story'", (original.id,))

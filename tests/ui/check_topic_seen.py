@@ -65,6 +65,7 @@ with TemporaryDirectory() as temp:
             expect(page.locator(f'[data-topic-id="{identity}"] .topic-new')).to_have_count(0)
             # Async results are observed, too; request a topic never on the first page.
             page.goto(origin)
+            page.locator('[data-search-open]').click()
             page.locator('#search').fill('Topic 00')
             page.wait_for_url('**/*q=Topic+00*')
             page.wait_for_timeout(3000)
@@ -72,6 +73,7 @@ with TemporaryDirectory() as temp:
             # Failed acknowledgements are retried without removing the badge.
             page.goto(origin)
             page.route('**/api/topics/seen', lambda route: route.abort())
+            page.locator('[data-search-open]').click()
             page.locator('#search').fill('Topic 01')
             page.wait_for_url('**/*q=Topic+01*')
             page.wait_for_timeout(3000)

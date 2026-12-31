@@ -62,15 +62,13 @@
   const setupObserver = () => {
     observer?.disconnect();
     targets.forEach(state => { clearTimeout(state.timer); state.timer = null; state.ratio = 0; });
-    const fixedHeight = selector => {
-      const element = document.querySelector(selector);
-      return element && getComputedStyle(element).position === 'fixed' && element.checkVisibility() ? element.getBoundingClientRect().height : 0;
-    };
+    const dock = document.querySelector('.dock');
+    const covered = dock?.checkVisibility() ? Math.max(0, innerHeight - dock.getBoundingClientRect().top) : 0;
     observer = new IntersectionObserver(entries => entries.forEach(entry => {
       const state = targets.get(entry.target);
       if (!state) return;
       state.ratio = entry.intersectionRatio; evaluate(entry.target, state);
-    }), {rootMargin: `-${fixedHeight('.sidebar-header')}px 0px -${fixedHeight('.nav-list')}px 0px`, threshold: [0, .75]});
+    }), {rootMargin: `0px 0px -${covered}px 0px`, threshold: [0, .75]});
     targets.forEach((_, target) => observer.observe(target));
     refreshTargets();
   };
@@ -96,16 +94,23 @@
   document.addEventListener('click', async event => {
     const all = event.target.closest('[data-topics-seen-all]');
     if (all && !all.disabled) {
-      const form = all.closest('form'), status = form.querySelector('[data-topics-seen-status]');
+      const form = document.querySelector('[data-auto-search]');
+      const post = (url, body) => fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf}, body: JSON.stringify(body)});
+      // An empty view token asks the server for a fresh list and counts.
+      const reload = () => { form.querySelector('[name=browse]').value = ''; form.requestSubmit(); };
       all.disabled = true; window.nightfeedBusy(all);
       try {
-        const response = await fetch('/api/topics/seen-all', {method: 'POST',
-          headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf}, body: JSON.stringify({browse: form.querySelector('[name=browse]').value})});
+        const response = await post('/api/topics/seen-all', {browse: form.querySelector('[name=browse]').value});
         if (!response.ok) throw new Error('Seen update failed');
-        window.nightfeedStatus(status, `${(await response.json()).seen} topics marked seen.`);
-        form.querySelector('[name=browse]').value = '';
-        form.requestSubmit();
-      } catch (_) { window.nightfeedStatus(status, 'Could not mark topics seen. Reload and try again.', 'error'); }
+        const {undo} = await response.json();
+        reload();
+        window.showRefreshToast('Marked as seen.', 'success', async () => {
+          try {
+            if (!(await post('/api/topics/seen-all/undo', {undo})).ok) throw new Error('Undo failed');
+            reload();
+          } catch (_) { window.showRefreshToast('Could not undo. Try again from the list.', 'error'); }
+        });
+      } catch (_) { window.showRefreshToast('Could not mark these as seen. Reload and try again.', 'error'); }
       finally { all.disabled = false; window.nightfeedBusy(all, false); }
       return;
     }
@@ -122,6 +127,11 @@
       button.setAttribute('aria-pressed', String(saved));
       button.setAttribute('aria-label', saved ? 'Remove from saved' : 'Save for later');
       button.querySelector('span').textContent = saved ? 'Saved' : 'Save for later';
+      const savedCount = document.querySelector('[data-nav-saved]');
+      if (savedCount) {
+        savedCount.textContent = Math.max(0, Number(savedCount.textContent) + (saved ? 1 : -1));
+        savedCount.hidden = savedCount.textContent === '0';
+      }
       document.querySelectorAll(`[data-topic-id="${topic.dataset.topicId}"] [data-topic-save]`).forEach(other => {
         other.setAttribute('aria-pressed', String(saved));
         other.setAttribute('aria-label', saved ? 'Remove from saved' : 'Save for later');

@@ -1,0 +1,146 @@
+/* App frame: feed sidebar on wide screens; one bottom bar and a feed sheet on phones. */
+:root { --side: 296px; --corner: 0px; --corner-height: 0px; --dock-height: 64px; --dock-gap: max(16px, env(safe-area-inset-bottom)); }
+/* iPhone Duo puts its camera and status area over the top right corner, folded and open. */
+@media (max-width: 767px) and (min-width: 440px) and (min-aspect-ratio: 3/5) { :root { --corner: 84px; --corner-height: 170px; } }
+@media (min-width: 768px) and (max-width: 940px) and (max-height: 760px) { :root { --side: 272px; --corner: 84px; --corner-height: 170px; } }
+
+.app-shell { display: block; min-height: 100dvh; padding-left: var(--side); }
+.sidebar { position: fixed; inset: 0 auto 0 0; z-index: 40; width: var(--side); box-sizing: border-box; display: flex; flex-direction: column; padding: calc(24px + env(safe-area-inset-top)) 14px 14px calc(14px + env(safe-area-inset-left)); border-right: 1px solid var(--nf-border); background: var(--nf-canvas); }
+.brand { display: block; padding: 0 12px 16px; font-size: 18px; line-height: 24px; font-weight: 650; letter-spacing: -.02em; color: var(--nf-text); text-decoration: none; }
+.sidebar-menu { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.nav-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; scrollbar-width: thin; }
+.nav-link { flex-shrink: 0; display: flex; align-items: center; gap: 10px; min-height: 44px; box-sizing: border-box; padding: 0 12px; border-radius: 12px; font-size: 16px; line-height: 22px; color: var(--nf-text); text-decoration: none; }
+.nav-link:hover { background: var(--nf-hover); }
+.nav-link.active { background: var(--nf-pressed); font-weight: 600; }
+.nav-link:focus-visible { outline-offset: -3px; }
+.nav-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-link:has([data-nav-new]) .nav-name { font-weight: 600; }
+.nav-count { flex: none; font-size: 14px; font-weight: 400; color: var(--nf-secondary); }
+.nav-problem { color: var(--nf-warning); }
+.nav-icon { width: 20px; height: 20px; flex: none; }
+.nav-actions { flex: 1 0 auto; display: flex; flex-direction: column; padding-top: 2px; }
+.nav-actions .nav-link { color: var(--nf-secondary); }
+.nav-actions .nav-settings { margin-top: auto; }
+.dock, .feed-menu-backdrop, .search-cancel { display: none; }
+.main { width: auto; max-width: 736px; margin: 0 auto; padding: 48px 48px 64px; }
+
+/* Search sits in the sidebar; its filter panel may extend past it. */
+.nav-search { position: relative; display: block; margin: 0 0 12px; }
+.nav-search input[type=search] { width: 100%; min-height: 44px; box-sizing: border-box; margin: 0; padding: 0 12px 0 42px; border: 1px solid transparent; border-radius: 12px; background: var(--nf-subtle); font: inherit; font-size: 16px; color: var(--nf-text); }
+.nav-search input[type=search]:focus { border-color: var(--nf-controlBorder); outline: none; }
+.nav-search input[type=search]:focus-visible { outline: 2px solid var(--nf-focus); outline-offset: 1px; }
+.nav-search .search-icon { position: absolute; left: 12px; top: 12px; }
+.nav-search .timeline-query input[type=search] { padding-right: 48px; }
+.nav-search .timeline-query:has(.search-clear:not([hidden])) input[type=search] { padding-right: 90px; }
+.nav-search .search-settings { top: 0; right: 0; }
+.nav-search .search-clear { top: 0; right: 42px; }
+@media (min-width: 768px) { .nav-search .search-settings-dialog { left: 0; right: auto; width: 360px; } }
+
+/* One flat list: name first, details second. */
+.list-header { display: flex; flex-flow: column nowrap; justify-content: flex-start; align-items: flex-start; gap: 6px; margin-bottom: 24px; }
+.list-header h1 { margin: 0; font-size: 40px; line-height: 44px; font-weight: 650; letter-spacing: -.03em; overflow-wrap: anywhere; text-wrap: balance; }
+.list-header p { margin: 0; font-size: 15px; line-height: 22px; color: var(--nf-secondary); overflow-wrap: anywhere; }
+.list-action { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: transparent; font: inherit; font-weight: 500; color: var(--nf-primary); text-decoration: none; cursor: pointer; }
+.list-action:hover { color: var(--nf-primaryHover); background: transparent; }
+.feed-problem { display: flex; align-items: center; gap: 16px; margin: 0 0 12px; padding: 14px 14px 14px 18px; border-radius: 18px; background: var(--nf-subtle); }
+.feed-problem p { flex: 1; min-width: 0; margin: 0; font-size: 15px; line-height: 21px; overflow-wrap: anywhere; }
+.feed-problem span { color: var(--nf-secondary); }
+.feed-problem .btn { flex: none; border-radius: 999px; padding-inline: 20px; }
+.topic-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 44px; column-gap: 4px; padding: 15px 0; }
+.topic-row:last-child { border-bottom: 1px solid var(--nf-border); }
+.topic-row > * { grid-column: 1; }
+.topic-row .topic-heading { display: block; margin: 0; }
+.topic-row .topic-heading h3[data-topic-title] { display: block; font-size: 17px; line-height: 23px; font-weight: 600; }
+.topic-row .topic-link { display: inline; color: var(--nf-secondary); text-decoration: none; }
+.topic-row:has(.topic-new) .topic-link { color: var(--nf-text); }
+.topic-row .topic-link:hover { color: var(--nf-primary); }
+.topic-row .topic-link::after { content: ''; position: absolute; inset: 0; border-radius: 8px; }
+.topic-row .topic-link:focus-visible { outline: none; }
+.topic-row .topic-link:focus-visible::after { outline: 2px solid var(--nf-focus); outline-offset: -2px; }
+.topic-row .topic-title { display: inline; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.topic-row .topic-new { display: inline-block; width: 8px; height: 8px; margin: 0 8px 2px 0; padding: 0; border-radius: 50%; background: var(--nf-primary); }
+/* The "new" group already says so. */
+.topic-list-new .topic-row .topic-new { width: 0; margin: 0; }
+.topic-meta { margin: 4px 0 0; font-size: 14px; line-height: 20px; color: var(--nf-secondary); overflow-wrap: anywhere; }
+.topic-row .topic-time { font-size: inherit; line-height: inherit; }
+.topic-row .topic-updated { display: inline; padding: 0; font-size: inherit; line-height: inherit; font-weight: 500; background: none; color: var(--nf-primary); }
+.topic-row .topic-save { position: relative; z-index: 1; grid-column: 2; grid-row: 1 / span 2; align-self: center; justify-content: center; width: 44px; margin-left: 12px; padding: 0; }
+.topic-row .topic-save svg { width: 20px; height: 20px; }
+.topic-row .topic-action-status, .topic-row .topic-changes { position: relative; z-index: 1; }
+.topic-summary { margin: 6px 0 0; font-size: 15px; line-height: 22px; color: var(--nf-secondary); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.caught-up { display: flex; align-items: center; gap: 14px; padding: 28px 0 24px; }
+.caught-up p { margin: 0; font-size: 15px; line-height: 22px; color: var(--nf-secondary); }
+.list-divider { margin: 4px 0 0; font-size: 15px; line-height: 22px; font-weight: 500; color: var(--nf-secondary); }
+.list-page .empty-state { margin: 0; padding: 24px 0; border: 0; background: none; text-align: left; color: var(--nf-secondary); }
+.list-page .pagination-actions { display: flex; align-items: center; gap: 16px; margin-top: 24px; }
+.refresh-toast .refresh-toast-undo { margin-left: auto; font: inherit; font-weight: 600; color: var(--nf-primary); background: transparent; border: 0; cursor: pointer; }
+
+/* The assistant's owl belongs to the frame: a sidebar row, or the end of the bottom bar. */
+body:not(.focused-browser) .assistant-launcher { z-index: 45; display: flex; align-items: center; gap: 10px; width: calc(var(--side) - 28px); height: 48px; left: calc(14px + env(safe-area-inset-left)); right: auto; bottom: 62px; padding: 0 12px; border-radius: 12px; color: var(--nf-text); font: inherit; font-size: 16px; }
+body:not(.focused-browser) .assistant-launcher:hover { background: var(--nf-hover); }
+body:not(.focused-browser) .assistant-launcher:focus-visible { outline-offset: -3px; }
+body:not(.focused-browser) .assistant-launcher .assistant-companion { flex: none; width: 26px; height: 29px; }
+body:not(.focused-browser) .assistant-launcher .assistant-companion-greeting { position: static; padding: 0; border: 0; background: none; box-shadow: none; font-size: 16px; line-height: 22px; opacity: 1; transform: none; }
+@media (min-width: 768px) { body:has(.assistant-launcher):not(.focused-browser) .nav-actions .nav-link:first-child { margin-bottom: 56px; } }
+
+.focused-browser .app-shell { padding-left: 0; }
+.focused-browser .dock { display: none; }
+.focused-browser .main { max-width: 1440px; }
+
+/* Keep every page's top controls clear of a corner camera. */
+@media (min-width: 768px) {
+  .main { padding-right: max(48px, var(--corner) + 12px); }
+  .main:has(> :not(.list-page)):not(:has(.list-page)) { max-width: 960px; }
+}
+@media (min-width: 768px) and (max-width: 1023px) { .main { padding: 36px max(28px, var(--corner) + 12px) 64px 28px; } }
+
+@media (max-width: 767px) {
+  .app-shell { padding-left: 0; }
+  html { scroll-padding-bottom: calc(var(--dock-height) + var(--dock-gap) + 16px); }
+  .sidebar { position: static; display: block; width: auto; padding: 0; border: 0; }
+  .sidebar-header { display: none; }
+  .main { padding: calc(28px + env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) calc(var(--dock-height) + var(--dock-gap) + 32px) max(24px, env(safe-area-inset-left)); }
+  .list-header, .main > .topbar:first-child { min-height: max(0px, calc(var(--corner-height) - 28px)); padding-right: var(--corner); box-sizing: border-box; }
+  .main > .topbar:first-child { align-content: flex-start; }
+  .main > .account-page:first-child > .section:first-child > :is(.account-page-heading, .button-row, h1) { padding-right: max(0px, var(--corner) - 24px); }
+  .search-settings-dialog { max-height: calc(100dvh - max(48px, var(--corner-height) + 12px)); }
+  .list-header { margin-bottom: 8px; }
+  .list-header h1 { font-size: 38px; line-height: 42px; }
+
+  .nav-search { margin: 0; padding: calc(24px + env(safe-area-inset-top)) max(24px, var(--corner), env(safe-area-inset-right)) 0 max(24px, env(safe-area-inset-left)); }
+  :root[data-theme]:not(.search-open) .nav-search { display: none; }
+  .search-open .nav-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+  .search-open .nav-search > .search-icon { left: 36px; top: calc(36px + env(safe-area-inset-top)); }
+  .search-open .search-cancel { display: block; min-height: 44px; padding: 0; border: 0; background: transparent; font: inherit; font-weight: 500; color: var(--nf-primary); cursor: pointer; }
+  .search-open .nav-search .search-settings { grid-column: auto; }
+  .nav-search .timeline-query { grid-column: 1; grid-row: 1; }
+  .nav-search .search-settings { position: absolute; top: calc(24px + env(safe-area-inset-top)); right: calc(max(24px, var(--corner)) + 64px); }
+  .search-open .main { padding-top: 20px; }
+
+  /* Fade rows out behind the bar. */
+  .app-shell::after { content: ''; position: fixed; z-index: 48; left: 0; right: 0; bottom: 0; height: calc(var(--dock-height) + var(--dock-gap) + 32px); background: linear-gradient(to top, var(--nf-canvas) 45%, transparent); pointer-events: none; }
+  .focused-browser .app-shell::after { content: none; }
+  .editor-actions { z-index: 49; }
+  .dock { position: fixed; z-index: 50; left: max(16px, env(safe-area-inset-left)); right: max(16px, env(safe-area-inset-right)); bottom: var(--dock-gap); height: var(--dock-height); box-sizing: border-box; display: flex; align-items: center; gap: 4px; padding: 0 8px; border: 1px solid var(--nf-border); border-radius: 32px; background: var(--nf-surface); box-shadow: 0 4px 20px var(--nf-shadow); }
+  .dock.has-assistant { padding-right: 64px; }
+  .dock svg { width: 22px; height: 22px; flex: none; }
+  .dock-place { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 14px; border: 0; border-radius: 24px; background: transparent; color: var(--nf-text); font: inherit; font-weight: 550; text-align: left; cursor: pointer; }
+  .dock-place [data-dock-place] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dock-search { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 24px; color: var(--nf-text); }
+  .dock-place:hover, .dock-search:hover { background: var(--nf-hover); }
+  body:not(.focused-browser) .assistant-launcher { z-index: 51; left: auto; right: calc(max(16px, env(safe-area-inset-right)) + 8px); bottom: calc(var(--dock-gap) + 8px); width: 52px; height: 48px; padding: 0; justify-content: center; border-radius: 24px; }
+  body:not(.focused-browser) .assistant-launcher .assistant-companion { width: 33px; height: 36px; }
+  body:not(.focused-browser) .assistant-launcher .assistant-companion-greeting { display: none; }
+
+  .sidebar-menu { display: none; }
+  .feed-menu-open { overflow: hidden; }
+  .feed-menu-open .sidebar-menu { position: fixed; z-index: 61; left: 0; right: 0; bottom: 0; display: flex; max-height: min(560px, calc(100dvh - 64px)); padding: 16px max(12px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); border-radius: 28px 28px 0 0; background: var(--nf-surface); }
+  .feed-menu-open .feed-menu-backdrop { position: fixed; inset: 0; z-index: 60; display: block; border: 0; background: var(--nf-overlay); }
+  .sidebar-menu .nav-link { min-height: 50px; }
+  .sidebar-menu .nav-actions { flex: none; flex-direction: row; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--nf-border); }
+  .sidebar-menu .nav-actions .nav-link { flex: 1; color: var(--nf-text); }
+  body .sidebar-menu .nav-actions .nav-settings { margin-top: 0; }
+  .editor-actions { bottom: calc(var(--dock-height) + var(--dock-gap) + 8px); }
+  body .refresh-toast { bottom: calc(var(--dock-height) + var(--dock-gap) + 12px); }
+}
+@media (forced-colors: active) { .nav-link.active, .dock { border: 1px solid CanvasText; } }

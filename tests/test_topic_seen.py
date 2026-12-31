@@ -134,7 +134,7 @@ class TopicSeenTests(unittest.TestCase):
         doc = self.document('/?q=Changed')
         row = doc.select_one('[data-topic-id="1"]')
         self.assertIsNone(row.select_one('.topic-new'))
-        self.assertEqual('UPDATED', row.select_one('.topic-updated').get_text())
+        self.assertEqual('Updated', row.select_one('.topic-updated').get_text())
         self.assertIn('Topic 0', row.select_one('.topic-changes').get_text())
         revision = row['data-topic-revision']
         refresh('Changed title', 'Changed summary')

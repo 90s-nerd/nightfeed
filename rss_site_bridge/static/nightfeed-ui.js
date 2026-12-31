@@ -251,7 +251,10 @@ document.addEventListener('DOMContentLoaded', () => {
       };
       const updateFeedLabel = () => {
         const count = form.querySelectorAll('[name=feed]:checked').length;
-        const active = count > 0 || form.querySelector('[name=sort]').value !== 'new' || !!form.querySelector('[name=new_only]:checked, [name=saved_only]:checked');
+        const saved = form.querySelector('[name=saved_only]').checked;
+        // One feed, or Saved, is a place in the menu rather than an extra filter.
+        const place = saved ? count === 0 : count === 1;
+        const active = ((count > 0 || saved) && !place) || form.querySelector('[name=sort]').value !== 'new' || form.querySelector('[name=new_only]').checked;
         form.querySelector('.search-filter-dot').hidden = !active;
         trigger.setAttribute('aria-label', `Search settings${active ? ', filters active' : ''}`);
         clear.hidden = !input.value && !active;
@@ -269,7 +272,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const current = generation;
         controller = new AbortController();
         results.setAttribute('aria-busy', 'true');
-        status.textContent = 'Updating timeline…'; status.hidden = false;
+        status.textContent = 'Updating…'; status.hidden = false;
         try {
           const response = await fetch(url, {signal: controller.signal});
           if (!response.ok) throw new Error('Timeline request failed');
@@ -284,13 +287,17 @@ document.addEventListener('DOMContentLoaded', () => {
           }
           // Keep the form and its focused input mounted, including on mobile.
           results.replaceChildren(...next.childNodes);
+          ['[data-nav-list]', '[data-dock-place]'].forEach(selector => {
+            const current = window.document.querySelector(selector), updated = document.querySelector(selector);
+            if (current && updated) current.replaceChildren(...updated.childNodes);
+          });
           if (historyMode === 'push' && url.href !== location.href) history.pushState(null, '', url);
           enhance();
-          status.textContent = results.querySelector('p').textContent;
+          status.textContent = results.querySelector('h1').textContent;
           status.hidden = true;
         } catch (error) {
           if (current !== generation || error.name === 'AbortError') return;
-          status.textContent = 'Could not update the timeline. ';
+          status.textContent = 'Could not update the list. ';
           const retry = document.createElement('button');
           retry.type = 'button'; retry.className = 'link-text'; retry.textContent = 'Retry';
           retry.addEventListener('click', () => load(url, historyMode));

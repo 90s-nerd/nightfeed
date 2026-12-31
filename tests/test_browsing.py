@@ -40,7 +40,7 @@ class BrowsingTests(unittest.TestCase):
         self.seed()
         timeline = f"/?q=Topic&sort=priority&feed={self.profile.id}&feed=999&page=2"
         html = BeautifulSoup(self.client.get(timeline).data, "html.parser")
-        link = html.find("a", string="Open safely")["href"]
+        link = html.select_one(".topic-link")["href"]
         session = Mock(id="test-session")
         with patch("rss_site_bridge.app.create_safe_browser_session", return_value=session):
             page = self.client.get(link)
