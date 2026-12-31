@@ -118,7 +118,7 @@ optional USD prices per million input, output, cached and cache-write tokens for
 cost estimates. Estimates exclude audio, search, and other non-token fees and are
 not provider invoices. Missing usage or pricing is shown as unavailable.
 
-**Settings → Assistant → Audit history** lists messages, provider calls, connection
+**Settings → Assistant → Assistant history** lists messages, provider calls, connection
 tests, transcription, tool calls and approvals, including failed operations, grouped
 by conversation. Expand a chat for its complete usage totals and recent events;
 select **View full history** to page through that chat. Activity outside chats has
@@ -202,7 +202,7 @@ retain their history. Previously queued deliveries continue retrying independent
 push respects each device's quiet hours and its daily allowance shared with digests.
 Each device has an independent delivery and retry status. External delivery
 uses durable retries, so a provider acceptance followed by a server interruption
-can result in a repeated delivery. Task events also appear in AI audit history.
+can result in a repeated delivery. Task events also appear in the assistant history.
 
 ### External agents
 

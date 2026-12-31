@@ -355,7 +355,7 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
                 page.get_by_role('button', name='Close assistant').click()
                 expect(page.locator('[data-assistant-panel]')).to_be_hidden()
                 page.goto(address + '/settings/ai/audit')
-                expect(page.get_by_role('heading',name='AI audit history')).to_be_visible()
+                expect(page.get_by_role('heading',name='Assistant history')).to_be_visible()
                 expect(page.get_by_text('transcription',exact=False).first).to_be_visible()
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                 page.screenshot(path=str(ROOT / '.test-preview/assistant-audit-mobile-dark.png'),full_page=True)
