@@ -66,10 +66,9 @@ with TemporaryDirectory() as temp:
                             expect(page.locator('.refresh-report')).to_contain_text('Original title')
                             expect(page.locator('.refresh-report')).to_contain_text('Updated summary')
                             expect(page.locator('.refresh-report')).to_contain_text('A newly discovered story')
-                            assert page.locator('.report-entry .external-icon').count() == 2
-                            assert page.locator('.report-entry .safe-link').count() == 2
-                            assert page.locator('.report-entry .privacy-icon').count() == 2
-                            assert page.locator('.report-entry .safe-link').first.evaluate("el => getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(el).borderWidth === '0px'")
+                            assert page.locator('.report-entry .topic-link[href*="/safe"]').count() == 2
+                            assert page.locator('.report-entry .topic-original').count() == 2
+                            assert page.locator('.report-entry [data-topic-save]').count() == 2
                         if kind == 'failure':
                             expect(page.locator('.refresh-report')).to_contain_text('HTTP 403')
                             expect(page.locator('.refresh-report')).to_contain_text('Fetching content')
@@ -79,7 +78,7 @@ with TemporaryDirectory() as temp:
                         if width in (390, 1440) and kind != 'legacy':
                             page.screenshot(path=str(output / f'notification-report-{kind}-{width}-{theme}.png'), full_page=True)
                     page.goto(origin + '/notifications?status=all')
-                    row = page.locator('.notification-card').filter(has_text=failure.title)
+                    row = page.locator('.notification-card').filter(has=page.locator(f'a[href="/notifications/{failure.id}?status=all"]'))
                     message = row.locator('.notification-message').bounding_box()
                     page.mouse.click(message['x'] + message['width'] / 2, message['y'] + message['height'] / 2)
                     page.wait_for_url(f'**/notifications/{failure.id}?status=all')
@@ -90,8 +89,7 @@ with TemporaryDirectory() as temp:
                     expect(row.get_by_role('button', name='Mark read', exact=True)).to_be_hidden()
                     expect(row.get_by_role('button', name='Delete', exact=True)).to_be_visible()
                     assert 'notification-unread' not in row.get_attribute('class')
-                    page.keyboard.press('Escape')
-                    row.get_by_role('link', name='Sample news', exact=True).click()
+                    row.get_by_role('link', name='Go to feed', exact=True).click()
                     page.wait_for_url(f'**/profiles/{profile.id}')
             assert not errors, errors
             browser.close()

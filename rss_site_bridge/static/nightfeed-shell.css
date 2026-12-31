@@ -210,3 +210,78 @@ body:not(.focused-browser) .assistant-launcher .assistant-companion-greeting { p
   .sidebar-menu .nav-actions { gap: 0; }
   .sidebar-menu .nav-actions .nav-link { gap: 8px; padding: 0 6px; }
 }
+
+/* Pages are flat like the list: sections are set apart by space, not boxes. */
+.main .surface:not(.safe-browser-shell) { padding: 0; border: 0; border-radius: 0; background: none; }
+.main .surface.section + .surface.section, .main .surface + .surface:not(.safe-browser-shell) { margin-top: 36px; }
+
+/* One choice out of a few: the filled one is active. */
+.segmented { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; margin: 0; border-radius: 12px; background: var(--nf-subtle); }
+.segmented > :is(a, button) { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: 0 16px; border: 0; border-radius: 9px; background: none; color: var(--nf-secondary); font: inherit; font-size: 15px; font-weight: 500; text-decoration: none; cursor: pointer; }
+.segmented > :is(a, button):hover { color: var(--nf-text); }
+.segmented > :is([aria-current], [aria-pressed=true]) { background: var(--nf-surface); color: var(--nf-text); box-shadow: 0 0 0 1px var(--nf-controlBorder); }
+.detail-views.segmented { margin: 4px 0 20px; }
+.page-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; margin-bottom: 12px; }
+.page-tools-actions { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.list-action.danger-link, .list-action.danger-link:hover { color: var(--nf-danger); }
+.list-header > .topbar-actions { margin-top: 10px; }
+.list-header > .btn { margin-top: 10px; }
+.list-header :is(.btn, .topbar-actions .btn) { border-radius: 999px; padding-inline: 20px; }
+
+/* Notifications and refresh reports. */
+.notification-card { padding-block: 14px; }
+.notification-card h3 { font-size: 17px; line-height: 23px; font-weight: 600; }
+.notification-card .notification-report-link { color: var(--nf-secondary); }
+.notification-unread .notification-report-link { color: var(--nf-text); }
+.notification-card .notification-message { margin: 3px 0 0; font-size: 15px; line-height: 21px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.notification-card .notification-meta { margin: 3px 0 0; font-size: 14px; line-height: 20px; color: var(--nf-secondary); }
+.notification-failed { color: var(--nf-danger); }
+.row-menu-content a { display: flex; align-items: center; width: 100%; box-sizing: border-box; padding: 10px 12px; font-size: 14px; border-radius: 8px; }
+.row-menu-content a:hover { background: var(--nf-subtle); }
+.refresh-report { gap: 0; }
+.refresh-report .surface > :first-child { margin-top: 0; }
+.report-entry { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; padding: 14px 0; }
+.report-entry > * { grid-column: 1 / -1; }
+.report-entry > h3 { grid-column: 1; margin: 0; align-self: center; font-size: 17px; line-height: 23px; }
+.report-entry-actions { grid-area: 1 / 2; display: flex; }
+.report-entry-actions > * { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0; padding: 0; color: var(--nf-secondary); }
+.report-entry-actions svg { width: 20px; height: 20px; }
+:is(.report-technical, .report-exception details, .detail-actions) > summary { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; list-style: none; }
+:is(.report-technical, .report-exception details, .detail-actions) > summary::-webkit-details-marker { display: none; }
+:is(.report-technical, .report-exception details, .detail-actions) > summary::after { content: ''; width: 6px; height: 6px; margin-top: -3px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+:is(.report-technical, .report-exception details, .detail-actions)[open] > summary::after { margin-top: 3px; transform: rotate(225deg); }
+
+/* All feeds and alerts. */
+.feed-card, .section .feed-card { padding: 14px 0; }
+.feed-card h3 { margin: 0; font-size: 17px; line-height: 23px; font-weight: 600; }
+.feed-card h3 a { color: var(--nf-text); }
+.feed-card h3 a:hover { color: var(--nf-primary); }
+.feed-card .meta-row { margin: 0; gap: 4px 12px; }
+.feed-card .feed-url { margin: 2px 0 0; font-size: 14px; line-height: 20px; }
+.feed-card .feed-row-meta { margin-top: 3px; gap: 0 14px; font-size: 14px; line-height: 20px; color: var(--nf-secondary); }
+.feed-card .status-badge[hidden] { display: none; }
+.task-page .task-filters { margin-bottom: 12px; }
+.task-row-head h3 { font-size: 17px; line-height: 23px; }
+.task-row p { margin: 3px 0; font-size: 14px; line-height: 20px; }
+.task-state, .task-state[data-state=active] { padding: 0; background: none; font-size: 14px; }
+
+/* Safe Browser: the page gets the room, the controls stay quiet. */
+.browser-header { margin-bottom: 8px; }
+.browser-header h1 { font-size: 24px; line-height: 30px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.browser-header .topbar-actions { gap: 0 20px; }
+.main .safe-browser-shell { border: 0; border-radius: 0; background: none; overflow: visible; }
+.safe-browser-toolbar { padding: 0 0 10px; border: 0; background: none; }
+.safe-browser-nav .btn, .safe-browser-download-toggle.btn { width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 12px; background: none; color: var(--nf-text); }
+.safe-browser-nav .btn:hover:not(:disabled), .safe-browser-download-toggle.btn:hover { background: var(--nf-subtle); }
+.safe-browser-nav .btn:disabled { opacity: .35; }
+.safe-browser-nav .btn svg, .safe-browser-download-toggle.btn svg { flex: none; width: 21px; height: 21px; }
+.safe-browser-device-toggle { padding: 3px; border: 0; background: var(--nf-subtle); }
+.safe-browser-device-option.is-active { background: var(--nf-surface); box-shadow: 0 0 0 1px var(--nf-controlBorder); }
+.safe-browser-status { padding: 0 2px 10px; border: 0; font-size: 14px; line-height: 20px; gap: 2px 16px; }
+.safe-browser-status [hidden] { display: none; }
+.safe-browser-viewport { border: 1px solid var(--nf-border); border-radius: 14px; }
+.safe-browser-empty { justify-content: flex-start; padding-top: 48px; }
+.browser-header.topbar { flex-flow: row wrap; align-items: center; justify-content: space-between; gap: 0 20px; }
+.browser-header .page-title { flex: 1 1 200px; width: auto; }
+.safe-browser-device-option { height: 38px; }
+@media(max-width:359px) { .safe-browser-device-option { width: 38px; } }

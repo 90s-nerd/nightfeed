@@ -73,7 +73,7 @@ class NotificationReportTests(unittest.TestCase):
         notification = self.refresh([self.entry('Updated'), self.entry('New', link='https://example.com/two')])
         origin = f'/notifications/{notification.id}?status=all'
         soup = BeautifulSoup(self.client.get(origin).data, 'html.parser')
-        links = soup.select('.report-entry .safe-link')
+        links = soup.select('.report-entry .topic-link[href*="/safe"]')
         self.assertEqual(2, len(links))
         session = Mock(id='report-session')
         for link in links:
@@ -92,7 +92,7 @@ class NotificationReportTests(unittest.TestCase):
             conn.execute('DELETE FROM feed_items')
             conn.commit()
         soup = BeautifulSoup(self.client.get(f'/notifications/{notification.id}').data, 'html.parser')
-        self.assertFalse(soup.select('.safe-link'))
+        self.assertFalse(soup.select('.topic-link[href*="/safe"]'))
         other = create_profile(self.db, FeedRequest('Other', 'https://example.org', 'article', 'a', 'a', '', 25, 0, 'http'))
         unrelated = create_notification(self.db, profile_id=other.id, event_type='refresh', severity='info', category='success', title='Other', message='Done')
         close = f'/profiles/{self.profile.id}/items/{item_id}/safe/expired/close'
@@ -167,8 +167,8 @@ class NotificationReportTests(unittest.TestCase):
         self.assertIn(f'/notifications/{first.id}?status=all'.encode(), all_page.data)
         self.assertIn(f'/notifications/{second.id}?status=all'.encode(), all_page.data)
         all_soup = BeautifulSoup(all_page.data, 'html.parser')
-        self.assertEqual('All', all_soup.select_one('[aria-current="page"].btn').get_text(strip=True))
-        self.assertEqual('/notifications?status=all', soup.select_one('.page-title a')['href'])
+        self.assertEqual('All', all_soup.select_one('.segmented [aria-current="page"]').get_text(strip=True))
+        self.assertEqual('/notifications?status=all', soup.select_one('.list-header a')['href'])
         unread_page = self.client.get('/notifications?status=unread')
         self.assertNotIn(f'/notifications/{first.id}?'.encode(), unread_page.data)
         self.assertIn(f'/notifications/{second.id}?'.encode(), unread_page.data)

@@ -3,69 +3,48 @@
 {% block title %}Notifications - Nightfeed{% endblock %}
 
 {% block page_header %}
-<header class="topbar">
-  <div class="page-title"><h1>Notifications</h1></div>
-  <div class="topbar-actions">
-    <a class="btn btn-secondary" href="/notifications?status=unread" {% if status_filter == 'unread' %}aria-current="page"{% endif %}>Unread</a>
-    <a class="btn btn-secondary" href="/notifications?status=all" {% if status_filter == 'all' %}aria-current="page"{% endif %}>All</a>
-    <form class="inline-form" action="/notifications/read-all" method="post"><input type="hidden" name="auth_csrf" value="{{ auth_csrf }}">
-      <button class="btn btn-primary" type="submit">Mark all read</button>
-    </form>
-    <form class="inline-form" action="/notifications/delete-read" method="post" data-confirm="Delete all read notifications? This cannot be undone."><input type="hidden" name="auth_csrf" value="{{ auth_csrf }}">
-      <input type="hidden" name="status" value="{{ status_filter }}">
-      <button class="btn btn-danger" type="submit">Delete read</button>
-    </form>
-  </div>
+<header class="topbar list-header">
+  <h1>Notifications</h1>
+  <p><span data-unread-line>{{ unread_count ~ ' unread' if unread_count else 'All read' }}</span></p>
 </header>
 {% endblock %}
 
 {% block content %}
-<section class="surface section">
-  {% if notifications %}
-  <div class="list-stack">
-    {% for notification in notifications %}
-    <article data-notification-id="{{ notification.id }}" class="item-card notification-card {{ 'notification-unread' if not notification.read_at else '' }}">
-      <div class="notification-copy">
-          <h3>{% if not notification.read_at %}<span class="notification-dot" role="img" aria-label="Unread"></span>{% endif %}<a class="notification-report-link" href="{{ url_for('notification_detail_route', notification_id=notification.id, status=status_filter) }}">{{ notification.title }}</a></h3>
-          <p class="meta notification-meta">
-            {{ notification.created_at | human_datetime }}
-            {% if notification.profile_id %}
-            - <a class="link-text feed-name-link" href="/profiles/{{ notification.profile_id }}">{{ notification.profile_title }}</a>
-            {% endif %}
-        <span class="status-badge {{ 'error' if notification.severity == 'error' else 'ok' }}">
-          {{ failure_notification_labels.get(notification.category, notification.category) if notification.category != 'success' else 'Success' }}
-        </span>
-          </p>
-        <p class="notification-message">{{ notification.message }}</p>
+<div class="page-tools">
+  <nav class="segmented" aria-label="Show">{% for key, label in [('all', 'All'), ('unread', 'Unread')] %}<a href="/notifications?status={{ key }}" {% if status_filter == key %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+  {% if notifications %}<div class="page-tools-actions">
+    {% if unread_count %}<form class="inline-form" action="/notifications/read-all" method="post"><input type="hidden" name="auth_csrf" value="{{ auth_csrf }}"><button class="list-action" type="submit">Mark all read</button></form>{% endif %}
+    <form class="inline-form" action="/notifications/delete-read" method="post" data-confirm="Delete all read notifications? This cannot be undone."><input type="hidden" name="auth_csrf" value="{{ auth_csrf }}"><input type="hidden" name="status" value="{{ status_filter }}"><button class="list-action danger-link" type="submit">Delete read</button></form>
+  </div>{% endif %}
+</div>
+{% if notifications %}
+<div class="list-stack">
+  {% for notification in notifications %}
+  {% set failed = notification.severity == 'error' %}
+  {# A refresh is about its feed, so the feed's name leads. Alerts and older notices keep their own title. #}
+  {% set heading = notification.profile_title if notification.event_type == 'refresh' and notification.profile_id and notification.profile_title else notification.title %}
+  <article data-notification-id="{{ notification.id }}" class="item-card notification-card {{ 'notification-unread' if not notification.read_at else '' }}">
+    <div class="notification-copy">
+      <h3>{% if not notification.read_at %}<span class="notification-dot" role="img" aria-label="Unread"></span>{% endif %}<a class="notification-report-link" href="{{ url_for('notification_detail_route', notification_id=notification.id, status=status_filter) }}" title="{{ notification.title }}">{{ heading }}</a></h3>
+      <p class="notification-message">{{ notification.message }}</p>
+      <p class="notification-meta">{% if failed %}<span class="notification-failed">{{ failure_notification_labels.get(notification.category, notification.category) }}</span> · {% endif %}{{ notification.created_at | human_datetime }}</p>
+    </div>
+    <details class="row-menu" data-notification-menu>
+      <summary aria-label="Actions for {{ notification.title }}"><span class="ellipsis-icon" aria-hidden="true">⋮</span></summary>
+      <div class="row-menu-content" role="group" aria-label="Notification actions">
+      {% if not notification.read_at %}
+      <form class="inline-form" action="/notifications/{{ notification.id }}/read" method="post"><input type="hidden" name="auth_csrf" value="{{ auth_csrf }}"><input type="hidden" name="status" value="{{ status_filter }}"><button class="notification-link-button" type="submit">Mark read</button></form>
+      {% endif %}
+      {% if notification.profile_id %}<a class="notification-link-button" href="/profiles/{{ notification.profile_id }}">Go to feed</a>{% endif %}
+      <form class="inline-form" action="/notifications/{{ notification.id }}/delete" method="post" data-confirm="Delete this notification? This cannot be undone."><input type="hidden" name="auth_csrf" value="{{ auth_csrf }}"><input type="hidden" name="status" value="{{ status_filter }}"><button class="notification-link-button danger-link" type="submit">Delete</button></form>
       </div>
-      <details class="row-menu" data-notification-menu>
-        <summary aria-label="Actions for {{ notification.title }}"><span class="ellipsis-icon" aria-hidden="true">⋮</span></summary>
-        <div class="row-menu-content" role="group" aria-label="Notification actions">
-        {% if not notification.read_at %}
-        <form class="inline-form" action="/notifications/{{ notification.id }}/read" method="post"><input type="hidden" name="auth_csrf" value="{{ auth_csrf }}">
-          <input type="hidden" name="status" value="{{ status_filter }}">
-          <button class="notification-link-button" type="submit">Mark read</button>
-        </form>
-        {% endif %}
-        <form class="inline-form" action="/notifications/{{ notification.id }}/delete" method="post" data-confirm="Delete this notification? This cannot be undone."><input type="hidden" name="auth_csrf" value="{{ auth_csrf }}">
-          <input type="hidden" name="status" value="{{ status_filter }}">
-          <button class="notification-link-button danger-link" type="submit">Delete</button>
-        </form>
-        </div>
-      </details>
-    </article>
-    {% endfor %}
-  </div>
-  {% else %}
-  <div class="empty-state">
-    {% if status_filter == 'unread' %}
-    No unread notifications.
-    {% else %}
-    No notifications yet.
-    {% endif %}
-  </div>
-  {% endif %}
-</section>
+    </details>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<p class="empty-state">{{ 'No unread notifications.' if status_filter == 'unread' else 'No notifications yet.' }}</p>
+{% endif %}
 <script>
   // A restored browser-history page must reflect notifications opened since it was saved.
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });

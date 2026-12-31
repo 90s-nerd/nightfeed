@@ -77,7 +77,7 @@ with TemporaryDirectory(dir=ROOT/'.test-preview') as temp:
                 page.get_by_role('button',name='Cancel',exact=True).click()
                 page.get_by_role('button',name='Details',exact=True).click();expect(page.get_by_role('heading',name='Delivery history')).to_be_visible();expect(page.get_by_text('Email · sent',exact=False)).to_be_visible()
                 page.screenshot(path=str(ROOT/'.test-preview/tasks-details-desktop.png'),full_page=True)
-                page.get_by_role('button',name='Edit task').click();page.get_by_label('Task name',exact=True).fill('Spider-Man alerts');page.get_by_role('radio',name='Once, then complete').check();page.get_by_role('button',name='Save changes',exact=True).click();expect(page.get_by_role('heading',name='Spider-Man alerts')).to_be_visible()
+                page.get_by_role('button',name='Edit alert').click();page.get_by_label('Task name',exact=True).fill('Spider-Man alerts');page.get_by_role('radio',name='Once, then complete').check();page.get_by_role('button',name='Save changes',exact=True).click();expect(page.get_by_role('heading',name='Spider-Man alerts')).to_be_visible()
                 page.get_by_role('button',name='Details',exact=True).click();page.get_by_role('button',name='Archive',exact=True).click();expect(page.locator('.task-state')).to_have_text('Archived')
                 page.set_viewport_size(dict(width=390,height=844));page.emulate_media(color_scheme='dark');page.screenshot(path=str(ROOT/'.test-preview/tasks-mobile-dark.png'));assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
                 identity=tasks.list_tasks(db,__import__('rss_site_bridge.assistant_services',fromlist=['Access']).Access('user:1'))[0]['id']

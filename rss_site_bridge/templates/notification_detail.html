@@ -1,15 +1,18 @@
 {% extends "base.html" %}
+{% from 'components/topic_parts.html' import item_actions %}
 {% block title %}{{ 'Topic alert' if notification.event_type == 'topic_match' else 'Refresh report' }} · Nightfeed{% endblock %}
 {% block page_header %}
-<header class="topbar">
-  <div class="page-title"><a class="feed-name-link" href="{{ url_for('notifications_route', status=status_filter) }}">← Notifications</a><h1>{{ 'Topic alert' if notification.event_type == 'topic_match' else 'Refresh report' }}</h1></div>
+{% set failed = notification.severity == 'error' %}{% set alert = notification.event_type == 'topic_match' %}
+<header class="topbar list-header">
+  <a class="list-action back-link" href="{{ url_for('notifications_route', status=status_filter) }}">← Notifications</a>
+  <h1>{{ 'Topic alert' if alert else notification.profile_title or 'Refresh report' }}</h1>
+  <p>{% if failed %}<span class="notification-failed">{{ failure_notification_labels.get(notification.category, notification.category) }}</span> · {% elif not alert %}Checked without problems · {% endif %}{{ notification.created_at | human_datetime }}</p>
 </header>
 {% endblock %}
 {% block content %}
 <div class="refresh-report">
 <section class="surface section">
-  <div class="section-head"><h2>{{ notification.title }}</h2><span class="status-badge {{ 'error' if notification.severity == 'error' else 'ok' }}">{{ failure_notification_labels.get(notification.category, notification.category) if notification.severity == 'error' else 'Success' }}</span></div>
-  <p class="meta">{{ notification.created_at | human_datetime }}{% if profile %} · <a class="feed-name-link" href="/profiles/{{ profile.id }}">{{ notification.profile_title }}</a>{% endif %}</p>
+  <h2{% if notification.event_type != 'topic_match' %} class="sr-only"{% endif %}>{{ notification.title }}</h2>
   {% if notification.severity == 'error' %}<pre class="report-error">{{ notification.message }}</pre><p class="meta">This failed refresh did not change stored entries.</p>{% else %}<p>{{ notification.message }}</p>{% endif %}
   {% if notification.severity != 'error' and 'new_items' in report %}
   <dl class="report-counts"><div><dt>New entries</dt><dd>{{ report.new_items }}</dd></div><div><dt>Updated entries</dt><dd>{{ report.updated_items }}</dd></div>{% if 'entry_count' in report %}<div><dt>Entries checked</dt><dd>{{ report.entry_count }}</dd></div>{% endif %}</dl>
@@ -21,7 +24,7 @@
   {% if notification.severity == 'error' and report.stages %}<div><dt>Last stage</dt><dd>{{ report.stages[-1].title }} — {{ report.stages[-1].detail }}</dd></div>{% endif %}
   <div><dt>Email</dt><dd>{% if notification.emailed_at %}Sent {{ notification.emailed_at | human_datetime }}{% else %}Not sent{% endif %}</dd></div>
   </dl>
-  {% if report.task_id %}<p><a class="feed-name-link" href="/tasks?task={{ report.task_id }}">View watch task</a></p>{% endif %}
+  {% if report.task_id %}<p><a class="feed-name-link" href="/tasks?task={{ report.task_id }}">View this alert</a></p>{% endif %}
   <div class="report-actions">{% if profile %}<a class="feed-name-link" href="/profiles/{{ profile.id }}">View feed</a><a class="feed-name-link" href="/profiles/{{ profile.id }}?view=configuration">Feed settings</a>{% endif %}
   </div>
 </section>
@@ -41,13 +44,14 @@
     {% for kind, heading in [('new', 'New entries'), ('updated', 'Updated entries')] %}
     {% set entries = report.changes|selectattr('kind', 'equalto', kind)|list %}
     {% if entries %}<section class="surface section"><h2>{{ heading }} ({{ entries|length }})</h2><div class="list-stack">
-      {% for entry in entries %}<article class="report-entry" {% if entry.item_id %}data-topic-id="{{ entry.item_id }}" data-topic-revision="{{ entry.updated_at or '' }}"{% endif %}><h3 data-topic-title>{% if entry.item_id and not entry.seen_at %}<span class="topic-new">NEW</span> {% endif %}<a class="topic-link" href="{{ entry.link }}" target="_blank" rel="noreferrer">{{ entry.title }}</a></h3>
+      {% for entry in entries %}<article class="report-entry" {% if entry.item_id %}data-topic-id="{{ entry.item_id }}" data-topic-revision="{{ entry.updated_at or '' }}"{% endif %}><h3 data-topic-title>{% if entry.item_id and not entry.seen_at %}<span class="topic-new">NEW</span> {% endif %}{% if entry.item_id and profile %}<a class="topic-link" href="{{ url_for('safe_topic_route', profile_id=profile.id, item_id=entry.item_id, return_to=request.full_path.rstrip('?')) }}">{{ entry.title }}</a>{% else %}<a class="topic-link" href="{{ entry.link }}" target="_blank" rel="noreferrer">{{ entry.title }}</a>{% endif %}</h3>
+      {% if entry.item_id and profile %}<div class="report-entry-actions">{{ item_actions(entry, entry.title) }}</div><span class="topic-action-status meta" role="status"></span>{% endif %}
       {% if kind == 'new' %}{% if entry.summary %}<p class="report-text">{{ entry.summary }}</p>{% endif %}
       {% else %}
         {% for key, label in [('title', 'Title'), ('summary', 'Summary')] %}
         {% if entry[key] != entry['previous_' ~ key] %}<div class="entry-change"><h4>{{ label }} changed</h4><dl><div><dt>Before</dt><dd>{{ entry['previous_' ~ key] or 'Empty' }}</dd></div><div><dt>After</dt><dd>{{ entry[key] or 'Empty' }}</dd></div></dl></div>{% endif %}
         {% endfor %}
-      {% endif %}{% if entry.item_id and profile %}{% with item=entry, topic_profile_id=profile.id %}{% include 'components/topic_actions.html' %}{% endwith %}{% endif %}</article>{% endfor %}</div></section>{% endif %}
+      {% endif %}</article>{% endfor %}</div></section>{% endif %}
     {% endfor %}
   {% else %}<section class="surface section"><p class="meta">Entry-level changes are unavailable for this refresh.</p></section>{% endif %}
 {% endif %}

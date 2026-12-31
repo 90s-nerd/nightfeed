@@ -102,14 +102,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (content.getBoundingClientRect().bottom > innerHeight && menu.getBoundingClientRect().top > content.offsetHeight) {
           content.style.top = 'auto'; content.style.bottom = '100%';
         }
-        menu.querySelector('button')?.focus();
+        content.querySelector('button, a')?.focus();
       }
     });
     menu.addEventListener('keydown', event => {
       if (!menu.open) return;
       if (event.key === 'Escape') { close(menu, true); event.preventDefault(); }
       if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-        const buttons = [...menu.querySelectorAll('button')];
+        const buttons = [...menu.querySelectorAll('.row-menu-content :is(button, a)')];
         const index = buttons.indexOf(document.activeElement);
         const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
         buttons[next]?.focus(); event.preventDefault();
@@ -202,6 +202,7 @@ document.addEventListener('DOMContentLoaded', () => {
       badge.textContent = count;
       badge.hidden = !count;
     });
+    document.querySelectorAll('[data-unread-line]').forEach(line => { line.textContent = count ? `${count} unread` : 'All read'; });
   };
   const enhance = () => {
     document.querySelectorAll('time[data-local-time]').forEach(format);
