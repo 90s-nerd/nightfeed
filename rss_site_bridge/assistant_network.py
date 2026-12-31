@@ -8,6 +8,8 @@ import ssl
 import time
 from urllib.parse import urljoin, urlsplit
 
+from .site_feed import FEED_TYPES, feed_to_html
+
 MAX_BYTES = 2 * 1024 * 1024
 
 
@@ -70,7 +72,7 @@ def fetch_public(url, *, html_only=True):
             if not 200 <= response.status < 300:
                 raise ValueError(f'Source returned HTTP {response.status}.')
             mime = response.getheader('Content-Type', '').split(';')[0].lower()
-            if html_only and mime not in ('text/html', 'application/xhtml+xml'):
+            if html_only and mime not in {'text/html', 'application/xhtml+xml'} | FEED_TYPES:
                 raise ValueError('The source did not return HTML.')
             chunks, size = [], 0
             while True:
@@ -87,7 +89,13 @@ def fetch_public(url, *, html_only=True):
                     raise ValueError('Source exceeded the 2 MB limit.')
             headers = {k.lower(): v for k, v in response.getheaders() if k.lower() in ('content-type', 'access-control-allow-origin')}
             charset = response.headers.get_content_charset() or 'utf-8'
-            return b''.join(chunks), url, headers, charset
+            data = b''.join(chunks)
+            if html_only and mime in FEED_TYPES:
+                feed = feed_to_html(data)
+                if feed is None:
+                    raise ValueError('The source did not return HTML.')
+                data, charset = feed.encode(), 'utf-8'
+            return data, url, headers, charset
         except (OSError, http.client.HTTPException) as exc:
             raise ValueError('Source request failed or timed out.') from exc
         finally:

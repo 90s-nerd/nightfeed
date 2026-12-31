@@ -3,6 +3,7 @@ from __future__ import annotations
 from markupsafe import Markup
 
 from . import grouping
+from .site_feed import FEED_TYPES, feed_list, feed_to_html, known_feed
 from .downloaders import register as register_downloaders, eligible_profiles, MAX_SUBMISSION_BYTES, encryption_key
 from .downloader_adapters import parse_magnet
 from .push_notifications import register as register_push, initialize as initialize_push, enqueue as enqueue_push
@@ -177,6 +178,7 @@ class FeedEntry:
 class FetchedDocument:
     html: str
     final_url: str
+    is_feed: bool = False  # The html was made from the site's RSS or Atom feed.
 
 
 @dataclass
@@ -3011,7 +3013,7 @@ def fetch_html_http(
                     error=f"Blocked redirect to unsupported URL: {final_url}",
                 )
                 raise ValueError(f"Blocked redirect to unsupported URL: {final_url}")
-            if content_type not in {"text/html", "application/xhtml+xml"}:
+            if content_type not in {"text/html", "application/xhtml+xml"} | FEED_TYPES:
                 log_event(
                     logging.WARNING,
                     "upstream_fetch_failed",
@@ -3058,6 +3060,20 @@ def fetch_html_http(
         )
         raise ValueError("Source page exceeded the 2 MB response limit.")
 
+    feed_html = feed_to_html(data) if content_type in FEED_TYPES else None
+    if content_type in FEED_TYPES and feed_html is None:
+        log_event(
+            logging.WARNING,
+            "upstream_fetch_failed",
+            fetch_mode="http",
+            source_host=source_host(source_url),
+            status_code=status_code,
+            content_type=content_type,
+            duration_ms=get_elapsed_ms(started_at),
+            error=f"Expected HTML but received {content_type}.",
+        )
+        raise ValueError(f"Expected HTML but received {content_type}.")
+
     log_event(
         logging.INFO,
         "upstream_fetch_completed",
@@ -3070,8 +3086,9 @@ def fetch_html_http(
         duration_ms=get_elapsed_ms(started_at),
     )
     return FetchedDocument(
-        html=data.decode("utf-8", errors="replace"),
+        html=data.decode("utf-8", errors="replace") if feed_html is None else feed_html,
         final_url=final_url,
+        is_feed=feed_html is not None,
     )
 
 
@@ -4394,12 +4411,17 @@ def look_for_lists(address: str) -> tuple[list[Any], str]:
     from .feed_finder import find_lists
 
     error = ""
-    for mode in ("http", "browser"):
+    feed_address = known_feed(address)
+    for target, mode in ([(feed_address, "http")] if feed_address else []) + [(address, "http"), (address, "browser")]:
         try:
-            document = fetch_html(address, mode)
-            base = FeedRequest("", address, "", "", "", "", 25, 360, mode)
+            document = fetch_html(target, mode)
+            base = FeedRequest("", target, "", "", "", "", 25, 360, mode)
+            if document.is_feed:
+                return [feed_list(document, base, extract_feed_entries)], ""
             lists = find_lists(document, base, extract_feed_entries)
         except (ValueError, RuntimeError) as exc:
+            if target != address:
+                continue  # The page itself says more about what is wrong than a feed nobody asked for.
             # The browser is optional, so its own trouble never hides what the first attempt said.
             error = error or (str(exc) if mode == "http" else "")
             if re.search(r"http error: (404|410)|expected html|response limit", error, re.IGNORECASE):
