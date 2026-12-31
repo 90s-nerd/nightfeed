@@ -623,7 +623,11 @@ The repo also includes a minimal `setup.py` fallback for older local packaging t
 
 ## Usage
 
-Create a source profile with:
+Choose **Follow a site** and paste the address of a page that lists items, such as a news page or a forum section. Nightfeed finds the list on the page and shows its titles. Check them, name the feed, choose how often to check, and add it. Its items are fetched right away.
+
+If the titles look wrong, pick another list from the same page, ask the assistant, or choose **Set it up by hand**. Nightfeed reads the page over HTTP first, and tries the browser when that finds no list. It only finds links that stay on the page's own host.
+
+By hand, a feed has these settings:
 
 - `Source URL`: the final HTML listing page URL you want to convert.
 - `Item selector`: CSS selector that matches each topic row or card.
@@ -699,7 +703,7 @@ The next due time is based on the most recent of these timestamps:
 
 Current lifecycle rules:
 
-- New feeds are saved as `idle` and are not fetched immediately.
+- A feed added from **Follow a site** is fetched right away. A feed set up by hand is saved as `idle` and is not fetched immediately.
 - A new feed will first auto-refresh after its configured interval from creation time.
 - If the user manually refreshes a feed, the next automatic refresh is scheduled from that manual refresh time.
 - Disabling a feed stops automatic refresh and hides refresh actions in the dashboard.

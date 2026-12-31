@@ -98,7 +98,7 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
                 for path, label, screenshot in (
                     ('/settings/api-keys', 'Back to security', 'keys'),
                     ('/settings/downloaders', 'Back to settings', 'downloaders'),
-                    ('/compose', 'Cancel', 'compose'),
+                    ('/compose?manual=1', 'Cancel', 'compose'),
                     (f'/feeds/{profile.feed_token}/view', 'Back to feed', 'xml'),
                 ):
                     page.goto(address + path)

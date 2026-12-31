@@ -52,7 +52,7 @@ def run():
                         page.on('pageerror', lambda error: errors.append(str(error)))
                         page.goto(origin + '/settings')
                         page.locator('[data-appearance]').select_option(theme)
-                        page.goto(origin + '/compose')
+                        page.goto(origin + '/compose?manual=1')
                         assert page.locator('.notification-failures').evaluate('el => Boolean(el.closest("[data-feed-editor]"))')
                         assert page.locator('[data-editor-save]').evaluate('el => Boolean(el.closest("[data-feed-editor]"))')
                         assert page.locator('.notification-preferences > .ui-hint').count() == 0
@@ -188,7 +188,7 @@ def run():
                 # A current successful preview saves directly without a confirmation.
                 page = browser.new_page(viewport={'width': 1440, 'height': 1000}); authenticate_page(page, app, origin)
                 page.on('pageerror', lambda error: errors.append(str(error)))
-                page.goto(origin + '/compose')
+                page.goto(origin + '/compose?manual=1')
                 page.locator('[name=feed_title]').fill('Previewed calendar feed')
                 page.locator('[name=source_url]').fill('https://example.com/topics')
                 page.locator('[name=source_url]').press('Enter')
