@@ -424,7 +424,7 @@ def register(app):
                     abort(400, 'The connection request expired. Start again in your client.')
                 if submitted != proof: abort(400, 'The connection request changed. Start again in your client.')
                 response = server.create_authorization_response(grant_user=g.auth_user if request.form.get('decision') == 'allow' else None, grant=grant)
-                if response.status_code == 302:
+                if response.status_code in (302, 303):  # Authlib 1.10 redirects with 303.
                     from authlib.common.urls import add_params_to_uri
                     response.headers['Location'] = add_params_to_uri(response.headers['Location'], [('iss', g.oauth_issuer)])
                 conn.commit()

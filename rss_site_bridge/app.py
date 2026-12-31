@@ -2345,7 +2345,7 @@ def extract_feed_entries(
     now = datetime.now(timezone.utc)
     emit_progress(progress, "Extracting entries", "Reading titles and links from matched nodes.")
     container_fallback_used = False
-    extraction_diagnostics = {"has_usable_entries": False}
+    extraction_diagnostics: dict[str, Any] = {"has_usable_entries": False, "blocked_link_error": None}
     entries = extract_entries_from_item_nodes(
         nodes,
         config,
@@ -2371,14 +2371,17 @@ def extract_feed_entries(
             container_fallback_used = True
 
     if not extraction_diagnostics["has_usable_entries"]:
+        blocked_link_error = extraction_diagnostics["blocked_link_error"]
         log_event(
             logging.WARNING,
             "entry_extraction_failed",
             source_host=source_host(config.source_url),
             fetch_mode=config.fetch_mode,
             matched_node_count=len(nodes),
-            error="Matched nodes did not contain usable titles and links.",
+            error=str(blocked_link_error or "Matched nodes did not contain usable titles and links."),
         )
+        if blocked_link_error is not None:
+            raise blocked_link_error
         raise ValueError("Matched nodes did not contain usable titles and links.")
     filtered_entries = apply_entry_filters(entries, parsed_filter_rules, parsed_exclude_filter_rules)[: config.max_items]
     emit_progress(progress, "Applying filters", "Evaluating filter rules against extracted titles." if filtered_entries
@@ -2434,7 +2437,7 @@ def extract_entries_from_item_nodes(
     progress: Callable[[str, str], None] | None = None,
     parsed_filter_rules: list[Any] | None = None,
     parsed_exclude_filter_rules: list[Any] | None = None,
-    diagnostics: dict[str, bool] | None = None,
+    diagnostics: dict[str, Any] | None = None,
 ) -> list[FeedEntry]:
     entries: list[FeedEntry] = []
     total = len(nodes)
@@ -2443,13 +2446,18 @@ def extract_entries_from_item_nodes(
     for index, node in enumerate(nodes, start=1):
         if index == 1 or index % 25 == 0 or index == total:
             emit_progress(progress, "Extracting entries", f"Processed {index} of {total} matched nodes.")
-        entry = build_entry_from_nodes(
-            container_node=node,
-            title_node=select_node_with_scope(node, config.title_selector),
-            link_node=select_node_with_scope(node, config.link_selector),
-            config=config,
-            now=now,
-        )
+        try:
+            entry = build_entry_from_nodes(
+                container_node=node,
+                title_node=select_node_with_scope(node, config.title_selector),
+                link_node=select_node_with_scope(node, config.link_selector),
+                config=config,
+                now=now,
+            )
+        except BlockedTopicLinkError as exc:
+            if diagnostics is not None:
+                diagnostics["blocked_link_error"] = exc
+            continue
         if entry is None:
             continue
         if diagnostics is not None:
@@ -2479,7 +2487,7 @@ def extract_entries_from_link_collections(
     progress: Callable[[str, str], None] | None = None,
     parsed_filter_rules: list[Any] | None = None,
     parsed_exclude_filter_rules: list[Any] | None = None,
-    diagnostics: dict[str, bool] | None = None,
+    diagnostics: dict[str, Any] | None = None,
 ) -> list[FeedEntry]:
     entries: list[FeedEntry] = []
     seen_links: set[str] = set()
@@ -2493,14 +2501,19 @@ def extract_entries_from_link_collections(
             processed_links += 1
             title_node = resolve_repeated_link_title_node(link_node, config)
             title_text = extract_repeated_link_title_text(node, link_node, title_node, config)
-            entry = build_entry_from_nodes(
-                container_node=node,
-                title_node=title_node,
-                link_node=link_node,
-                title_text=title_text,
-                config=config,
-                now=now,
-            )
+            try:
+                entry = build_entry_from_nodes(
+                    container_node=node,
+                    title_node=title_node,
+                    link_node=link_node,
+                    title_text=title_text,
+                    config=config,
+                    now=now,
+                )
+            except BlockedTopicLinkError as exc:
+                if diagnostics is not None:
+                    diagnostics["blocked_link_error"] = exc
+                continue
             if entry is None or entry.link in seen_links:
                 continue
             if diagnostics is not None:
@@ -2777,15 +2790,19 @@ def build_entry_from_nodes(
     )
 
 
+class BlockedTopicLinkError(ValueError):
+    """A single link is not allowed in the feed; other links on the page may still be."""
+
+
 def normalize_topic_link(source_url: str, href: str) -> str:
     joined = urljoin(source_url, href)
     parsed_source = urlparse(source_url)
     parsed_joined = urlparse(joined)
 
     if parsed_joined.scheme not in {"http", "https"}:
-        raise ValueError("Topic links must resolve to http or https URLs.")
+        raise BlockedTopicLinkError("Topic links must resolve to http or https URLs.")
     if parsed_joined.netloc != parsed_source.netloc:
-        raise ValueError("Off-site topic links are blocked by default.")
+        raise BlockedTopicLinkError("Off-site topic links are blocked by default.")
     return joined
 
 

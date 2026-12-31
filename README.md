@@ -17,7 +17,7 @@ Nightfeed is open source under the [MIT License](LICENSE.md), which permits pers
 - Offers an optional hardened browser mode for JavaScript-rendered pages.
 - Opens stored topics or any public HTTP/HTTPS URL in an optional interactive, isolated browser with popup and ad-request controls.
 - Captures user-triggered browser downloads and serves them from a temporary Nightfeed download tray.
-- Rejects off-site topic links when building the feed.
+- Skips off-site topic links when building the feed. A refresh fails only when every matched link is off-site.
 
 The default mode is the safest path for noisy sites because it never opens a browser. If a site renders the topic list with JavaScript, browser mode uses Playwright in a locked-down context that blocks popups, third-party requests, downloads, and off-site navigations.
 

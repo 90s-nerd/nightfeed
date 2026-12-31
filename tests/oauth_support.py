@@ -25,7 +25,7 @@ def authorize(app, browser, client, **changes):
     assert response.status_code == 200, response.data
     ticket = BeautifulSoup(response.data, 'html.parser').select_one('[name=consent_ticket]')['value']
     response = browser.post(path, base_url=ISSUER, data=dict(consent_ticket=ticket, decision='allow'))
-    assert response.status_code == 302, response.data
+    assert response.status_code in (302, 303), response.data
     params = parse_qs(urlsplit(response.location).query)
     assert params['state'] == ['fixture-state'] and params['iss'] == [ISSUER]
     return params['code'][0]

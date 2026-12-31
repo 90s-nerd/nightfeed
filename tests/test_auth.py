@@ -770,7 +770,7 @@ class OIDCTests(unittest.TestCase):
         soup=BeautifulSoup(response.data,'html.parser')
         response=browser.post(destination,base_url=ISSUER.replace('https:', 'http:'), headers={'X-Forwarded-Proto': 'https'},data=dict(decision='allow',
             consent_ticket=soup.select_one('[name=consent_ticket]')['value'],auth_csrf=soup.select_one('[name=auth_csrf]')['value']))
-        self.assertEqual(response.status_code,302,response.data)
+        self.assertIn(response.status_code,(302,303),response.data)
         code=parse_qs(urlsplit(response.location).query)['code'][0]
         self.assertEqual(exchange(self.app,client,code).status_code,200)
 

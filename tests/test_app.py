@@ -62,6 +62,33 @@ class AppTestCase(unittest.TestCase):
         with self.assertRaises(ValueError):
             normalize_topic_link("https://example.com/forum", "https://evil.test/topic")
 
+    def extract_with_links(self, html, **overrides):
+        config = FeedRequest(**{**dict(
+            feed_title="Forum Feed", source_url="https://example.com/", item_selector=".recent p",
+            title_selector="strong", link_selector="strong a", summary_selector="", max_items=25,
+            refresh_interval_minutes=60, fetch_mode="http"), **overrides})
+        with patch("rss_site_bridge.app.fetch_html", return_value=html):
+            return extract_feed_entries(config)
+
+    def test_blocked_links_are_skipped_without_losing_the_other_topics(self):
+        html = """<div class="recent"><p>
+          <strong>Alpha - <a href="/topic/1">[1080p]</a> - <a href="https://player.test/e/1">[W]</a></strong><br/>
+          <strong>Beta - <a href="/topic/2">[1080p]</a> - <a href="magnet:?xt=1">[M]</a></strong><br/>
+          <strong>Gamma - <a href="/topic/3">[1080p]</a></strong>
+        </p></div>"""
+        expected = [f"https://example.com/topic/{n}" for n in (1, 2, 3)]
+        self.assertEqual(expected, [entry.link for entry in self.extract_with_links(html)])
+
+        rows = """<div class="recent"><p><strong><a href="https://ads.test/1">Ad</a></strong></p>
+          <p><strong><a href="/topic/1">Alpha</a></strong></p></div>"""
+        self.assertEqual(expected[:1], [entry.link for entry in self.extract_with_links(rows)])
+
+    def test_refresh_reports_blocked_links_when_no_topic_is_usable(self):
+        html = """<div class="recent"><p><strong><a href="https://ads.test/1">One</a>
+          <a href="https://ads.test/2">Two</a></strong></p></div>"""
+        with self.assertRaisesRegex(ValueError, "Off-site topic links are blocked"):
+            self.extract_with_links(html)
+
     def test_safe_browser_url_rejects_local_and_private_targets(self):
         self.assertTrue(is_safe_browser_url("https://example.com/topic"))
         self.assertFalse(is_safe_browser_url("http://localhost/admin"))
