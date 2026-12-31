@@ -5,6 +5,7 @@ from contextlib import closing
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
+import difflib
 import hashlib
 import json
 import math
@@ -42,6 +43,13 @@ HELP.extend([
     dict(title='Refresh troubleshooting', url='/feeds', text='Check feed status and last error. Empty previews usually mean selectors or title filters need adjustment. HTTP mode cannot render JavaScript; try browser mode if the site requires it. Browser mode requires Chromium. Check listing-page structure, network access and source availability before changing schedules.'),
     dict(title='AI usage and audit history', url='/settings/ai/audit', text='Settings → AI and MCP → Audit history records chat requests, provider calls, transcription, tool calls and approvals including failures. Token counts depend on provider usage metadata. Configure USD prices per million tokens for cost estimates. Unknown usage or cost is unavailable, not zero. Audit history is separate from conversation history.'),
     dict(title='Voice input', url='/settings/ai', text='Configure a compatible audio transcription endpoint separately from your chat provider. Tap the microphone button to dictate a message, then tap again to submit it. Recording stops after 60 seconds. Requires microphone permission and HTTPS or localhost. Close chat to cancel recording. The shortcut menu offers optional read-aloud replies using your device voice.'),
+])
+
+HELP.extend([
+    dict(title='Sessions and automatic sign-out', url='/settings/security', text='Settings → Security → Sessions. Maximum session duration is the longest you stay signed in, counted from sign-in even while you are active; then you sign in again. It is set in minutes, 5 to 43200 (30 days), 720 (12 hours) by default. Sign out after inactivity ends a session that has not been used for that many minutes, 1 to 1440, 30 by default. Whichever comes first applies. Saving security settings signs out your other sessions.'),
+    dict(title='Password lockout', url='/settings/security', text='Settings → Security → Password lockout. After the set number of failed password attempts (3 to 100, 5 by default) within the lockout duration / failure window, password sign in is blocked for that many minutes (15 by default). With Unlock automatically off, it stays locked until an owner who is still signed in presses Unlock password sign in, or the offline recovery command is used. Excluded IP addresses and networks bypass lockout, so list only networks you control. Active lockouts are shown on the same page.'),
+    dict(title='Trusted reverse proxy', url='/settings/security', text='Settings → Security → Trusted reverse proxy. List the address of a proxy in front of Nightfeed so the real client IP and original scheme are accepted from it. Client IP hops is how many proxies add an address; 0 ignores forwarded client IPs. Headers are ignored from any address that is not listed. Forwarded host headers are never trusted.'),
+    dict(title='Single sign-on with OpenID Connect', url='/settings/security', text='Settings → Security → OpenID Connect. Enable SSO, then enter the issuer URL, client ID and client secret from your provider, and register each allowed origin plus /auth/oidc/callback as a callback there. Save, then use Link owner SSO identity. After linking you can redirect to SSO automatically or disable the local login form. Keep your local password: NIGHTFEED_FORCE_LOGIN_FORM=1 on the server restores local sign in.'),
 ])
 
 TEXT = dict(type='string', maxLength=2000)
@@ -416,12 +424,15 @@ class Services:
             return profile_data(self.feed(arguments['feed_id']))
         if name == 'search_help':
             words = set(re.findall(r'[\w]+', arguments['query'].casefold())) - {'the','a','an','to','how','can','i','my','what','where','do','is','in','on','for','of','and','it','me','change'}
+            # A misspelled word still finds its article; unknown words change nothing.
+            vocabulary = {word for h in HELP for word in re.findall(r'[\w]+', (h['title']+' '+h['text']).casefold()) if len(word) > 3}
+            words = {word if word in vocabulary or len(word) < 5 else next(iter(difflib.get_close_matches(word, vocabulary, 1, .8)), word) for word in words}
             def score(article):
                 title = set(re.findall(r'[\w]+', article['title'].casefold()))
                 body = set(re.findall(r'[\w]+', article['text'].casefold()))
                 return sum((3 if word in title else 1) * math.log(1 + len(HELP)/sum(word in (h['title']+' '+h['text']).casefold() for h in HELP)) for word in words if word in title or word in body)
             ranked = sorted(((score(h),h) for h in HELP), key=lambda pair:pair[0], reverse=True)
-            return {'articles': [h for weight,h in ranked[:3] if weight > 0], 'help_topics': [h['title'] for h in HELP] if not words else []}
+            return {'articles': [h for weight,h in ranked[:3] if weight > 0], 'help_topics': [h['title'] for h in HELP] if not ranked[0][0] else []}
         if name in ('search_topics', 'count_topics'):
             return queries.topics(self.db,self.access,arguments,count=name=='count_topics')
         if name == 'inspect_source':

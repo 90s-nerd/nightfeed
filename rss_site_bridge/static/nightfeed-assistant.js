@@ -443,14 +443,34 @@
     }));
     recent.hidden = !result.conversations.length; markChat();
   };
+  // Each chat keeps its own reasoning effort; a new one starts with the default from Settings.
+  const effort = panel.querySelector('[data-assistant-effort]');
+  let effortSaved = Promise.resolve(), savedEffort = '';
+  const showEffort = value => {
+    if (!effort) return;
+    savedEffort = value ?? effort.dataset.default; effort.value = savedEffort;
+  };
+  const forgetEffort = () => { try { sessionStorage.removeItem('nightfeed-assistant:effort'); } catch (_) {} };
+  const startChat = async () => {
+    const result = await api('/api/assistant/conversations', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(effort ? {reasoning_effort:effort.value} : {})});
+    conversation = result.id; remember('conversation', conversation); savedEffort = effort?.value; forgetEffort();
+  };
+  effort?.addEventListener('change', () => {
+    const id = conversation, value = effort.value;
+    if (!id) { remember('effort', value); return; }
+    effortSaved = effortSaved.then(() => api(`/api/assistant/conversations/${id}`, {method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({reasoning_effort:value})}))
+      .then(() => { if (conversation === id) savedEffort = value; })
+      .catch(error => { if (conversation === id) { effort.value = savedEffort; status.textContent = `Reasoning not changed. ${error.message}`; } });
+  });
   const load = async id => {
     if (id !== conversation) stopVoice();
     clearTimeout(reloadTimer);
     conversation = id; markChat(); following = true; latest.hidden = true; remember('conversation', id); messages.replaceChildren(); activityBox = null;
     showUsage(null); status.textContent = '';
-    if (!id) { setBusy(false); showStarters(null, true); return; }
+    if (!id) { showEffort(stored('effort')); setBusy(false); showStarters(null, true); return; }
     const result = await api(`/api/assistant/conversations/${id}`);
     if (conversation !== id) return;
+    showEffort(result.reasoning_effort);
     showUsage(result.usage && Object.keys(result.usage).length ? result.usage : null);
     let asked;
     for (const item of result.messages) {
@@ -499,11 +519,11 @@
     const shown = panel.querySelector('.assistant-menu[open],.assistant-shortcuts[open]');
     if (shown) { shown.open = false; shown.querySelector('summary').focus(); } else open(false);
   });
-  panel.querySelector('[data-assistant-new]').addEventListener('click', () => { menu.open = false; switchView('chat'); load(''); input.focus(); });
+  panel.querySelector('[data-assistant-new]').addEventListener('click', () => { menu.open = false; switchView('chat'); forgetEffort(); load(''); input.focus(); });
   panel.querySelector('[data-assistant-delete]').addEventListener('click', async () => {
     menu.open = false;
     if (!conversation || !window.confirm('Delete this chat? Changes you already made stay.')) return;
-    try { await api(`/api/assistant/conversations/${conversation}`, {method:'DELETE'}); await load(''); await refreshList(); }
+    try { await api(`/api/assistant/conversations/${conversation}`, {method:'DELETE'}); forgetEffort(); await load(''); await refreshList(); }
     catch (error) { status.textContent = error.message; }
   });
   stop.addEventListener('click', async () => {
@@ -524,7 +544,8 @@
     setBusy(true); activeStream = true; status.textContent = 'Thinking…';
     input.value = ''; images = []; renderAttachments(); resize();
     try {
-      if (!conversation) { const result = await api('/api/assistant/conversations', {method:'POST'}); conversation = result.id; remember('conversation', conversation); setBusy(true); }
+      if (!conversation) { await startChat(); setBusy(true); }
+      await effortSaved;
       const response = await fetch(`/api/assistant/conversations/${conversation}/messages`, {method:'POST', signal:controller.signal, headers:{'Content-Type':'application/json'}, body:JSON.stringify({message:text, images:sentImages, retry, path:location.pathname, search:location.search, visible_items:visibleItems(), ...deviceContext()})});
       if (!response.ok) {
         rejected = true;
@@ -617,7 +638,7 @@
         setBusy(true); status.textContent = 'Transcribing…';
         const mime = recording.mimeType, data = new FormData(); data.append('audio', new Blob(chunks, {type:mime}), mime.includes('mp4') ? 'recording.m4a' : 'recording.webm');
         try {
-          if (!conversation) { const result=await api('/api/assistant/conversations',{method:'POST'});conversation=result.id;remember('conversation',conversation); }
+          if (!conversation) await startChat();
           data.append('conversation',conversation);
           const result = await api('/api/assistant/transcribe', {method:'POST', body:data}); if (stopRequested) return; input.value = result.text; resize(); setBusy(false); form.requestSubmit();
         }

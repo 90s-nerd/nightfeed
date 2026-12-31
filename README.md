@@ -39,6 +39,13 @@ is available only for a tested active connection; editing a connection requires
 a fresh test. Multiple named connections can be saved and switched by testing
 and activating the desired connection. Local endpoints may omit authentication.
 
+**Default reasoning effort** sets how long the model thinks in each new chat, from Off
+to Maximum. Change it for one chat under **+ → Reasoning**; the choice stays with that
+chat and applies from the next message. It works with the two OpenAI API types. Models
+support different levels, and some accept tools with reasoning only through the
+**Responses API**. Thinking counts toward the response token limit, so raise that
+limit and the timeout for higher levels.
+
 **Ask Nightfeed** opens a persistent chat panel. Supply a listing URL and explain
 which titles you want to follow. The assistant inspects the page, tests selectors
 with Nightfeed's real extractor, and displays up to three actual items. It can
