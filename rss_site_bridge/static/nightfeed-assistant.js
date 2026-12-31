@@ -38,6 +38,8 @@
     bottom();
   };
   const deviceContext = () => { let token=''; try { token=localStorage.getItem('nightfeed.push.device') || ''; } catch (_) {} return {device_token:token, appearance:document.documentElement.dataset.theme || 'system'}; };
+  // IDs only: the server looks up titles with this account's permissions.
+  const visibleItems = () => Array.from(document.querySelectorAll('main [data-topic-id], .item-card[data-topic-id]'), item => Number(item.dataset.topicId)).filter(Number.isSafeInteger).slice(0, 25);
   const setBusy = value => {
     busy = value; panel.dataset.busy = String(value); input.readOnly = value;
     stop.hidden = !value || !conversation;
@@ -293,7 +295,7 @@
         box.append(node('p', config.cron_expression ? `Schedule: ${config.cron_expression} (${config.schedule_timezone})` : config.refresh_interval_minutes ? `Every ${config.refresh_interval_minutes} minutes` : 'Manual refresh only'));
         box.append(node('p', `Include: ${config.filter_rules || 'all titles'} · Exclude: ${config.exclude_filter_rules || 'none'}`));
         box.append(node('p', payload.email_available ? `Email: successful refresh ${config.notify_on_success ? 'on' : 'off'}; failures ${config.notify_on_failure ? config.notify_failure_categories.join(', ') : 'off'}` : 'Email unavailable until SMTP is configured. Failure preferences are saved for later.'));
-        const preview = node('details'); preview.append(node('summary', 'Preview items')); previews(preview, payload.preview.items); box.append(preview);
+        const preview = node('details'); preview.append(node('summary', 'Preview items')); previews(preview, payload.preview.items); preview.open = Boolean(payload.before); box.append(preview);
         const detail = node('details'); detail.append(node('summary', 'Configuration changes'));
         const dl = node('dl');
         for (const [key, value] of Object.entries(config)) {
@@ -317,8 +319,8 @@
         box.append(node('p', payload.impact));
         for (const [key,value] of Object.entries(payload.preferences)) if (JSON.stringify(payload.before[key])!==JSON.stringify(value)) box.append(node('p',`${key.replaceAll('_',' ')}: ${JSON.stringify(payload.before[key])} → ${JSON.stringify(value)}`));
       } else if (data.kind === 'active') {
-        box.append(node('p', `${payload.active ? 'Resume' : 'Pause'} feed #${payload.feed_id}`));
-      } else box.append(node('p', `Refresh feed #${payload.feed_id} now`));
+        box.append(node('p', `${payload.active ? 'Resume' : 'Pause'} ${payload.feed_title ? `“${payload.feed_title}”` : `feed #${payload.feed_id}`}?`));
+      } else box.append(node('p', `Refresh ${payload.feed_title ? `“${payload.feed_title}”` : `feed #${payload.feed_id}`} now?`));
       const button = node('button', '✓ Approve', 'assistant-decision assistant-approve'); button.type = 'button'; button.dataset.applyDraft = data.draft_id;
       const deny = node('button', '✕ Deny', 'assistant-decision assistant-deny'); deny.type = 'button'; deny.dataset.applyDraft = data.draft_id;
       button.disabled = busy;
@@ -423,7 +425,7 @@
     input.value = ''; images = []; renderAttachments(); resize();
     try {
       if (!conversation) { const result = await api('/api/assistant/conversations', {method:'POST'}); conversation = result.id; remember('conversation', conversation); setBusy(true); }
-      const response = await fetch(`/api/assistant/conversations/${conversation}/messages`, {method:'POST', signal:controller.signal, headers:{'Content-Type':'application/json'}, body:JSON.stringify({message:text, images:sentImages, path:location.pathname, ...deviceContext()})});
+      const response = await fetch(`/api/assistant/conversations/${conversation}/messages`, {method:'POST', signal:controller.signal, headers:{'Content-Type':'application/json'}, body:JSON.stringify({message:text, images:sentImages, path:location.pathname, search:location.search, visible_items:visibleItems(), ...deviceContext()})});
       if (!response.ok) {
         rejected = true;
         const error = await response.json().catch(() => ({}));

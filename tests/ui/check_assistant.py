@@ -37,7 +37,7 @@ def fake_complete(config, history, tools, system, on_delta=None):
     text = history[-1]['content'].lower()
     if text == 'help me set up a feed':
         return dict(role='assistant',content='Would you like me to proceed with this basic feed setup now?',tool_calls=[])
-    if text == 'yes' and any(message.get('content')=='Would you like me to proceed with this basic feed setup now?' for message in history):
+    if text == 'yes, go ahead' and any(message.get('content')=='Would you like me to proceed with this basic feed setup now?' for message in history):
         return dict(role='assistant',content='',tool_calls=[dict(id='inspect-setup',type='function',function=dict(name='inspect_source',arguments=json.dumps(dict(source_url=CONFIG['source_url']))))])
     if text == 'who is the us president?':
         return dict(role='assistant',content=ai.scope.REDIRECT,tool_calls=[])
@@ -101,7 +101,9 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
                 expect(page.get_by_text('Would you like me to proceed with this basic feed setup now?',exact=True)).to_be_visible()
                 page.reload()
                 expect(page.locator('[data-assistant-panel]')).to_be_visible()
-                page.get_by_label('Message',exact=True).fill('Yes');page.get_by_role('button',name='Send message').click()
+                expect(page.get_by_role('button',name='No, leave it',exact=True)).to_be_visible()
+                page.screenshot(path=str(ROOT / '.test-preview/assistant-choices-desktop.png'))
+                page.get_by_role('button',name='Yes, go ahead',exact=True).click()
                 expect(page.get_by_text('I inspected the listing. What should we call the feed?',exact=True)).to_be_visible()
                 expect(page.locator('[data-assistant-messages]')).not_to_contain_text('There is no active proposal')
                 expect(page.locator('.assistant-proposal')).to_have_count(0)
@@ -208,7 +210,8 @@ with TemporaryDirectory(dir=ROOT / '.test-preview') as temp:
                 expect(page.locator('[data-assistant-status]')).to_have_text('',timeout=20000)
                 composer=page.get_by_label('Message',exact=True)
                 composer.fill('How many new topics got added today?')
-                composer.press('Enter')
+                with page.expect_request('**/messages') as sent: composer.press('Enter')
+                assert sent.value.post_data_json['path'] == '/' and len(sent.value.post_data_json['visible_items']) == page.locator('.item-card[data-topic-id]').count() > 0, sent.value.post_data_json
                 expect(page.locator('[data-assistant-messages]')).to_contain_text('3 items were added today')
                 expect(page.locator('[data-assistant-status]')).to_have_text('')
                 composer.fill('Show');composer.press('Enter')

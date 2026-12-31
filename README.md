@@ -58,9 +58,17 @@ unread timeline topics. Ask it to list notifications, read notification details,
 one or all read, or delete a notification/read notifications. It can also save or
 unsave a topic and mark one or all unread topics seen. An explicit chat request to
 refresh an existing feed runs immediately; it does not require a second approval.
-Other changes use review proposals; confirm a single pending proposal with “yes” or
-“go ahead” in chat, or click Approve. Bulk proposals cover only the items
+Saving or unsaving one topic, marking one topic or notification read, and changing
+this device's color theme also apply immediately in chat, because each is easy to
+undo. Other changes appear as a card with **Approve** and **Deny** buttons; typing
+“yes” also approves a single pending card. Chat inspects, retries and prepares
+changes without asking first, and shows buttons when it needs a choice from you. Bulk proposals cover only the items
 captured before approval, excluding later arrivals.
+
+The assistant knows which page you have open: the feed and tab, a linked item or
+notification, a task, timeline filters, and the items on screen. On a feed's page,
+“check why it is failing” means that feed. The browser sends only the address and
+item IDs; the server reads the details with your account's permissions.
 
 Search covers **saved Nightfeed feeds and stored topic content only**. The assistant
 can explain settings and open an explicitly requested saved item in the existing
@@ -133,10 +141,15 @@ there is no extra `request_scope` usage. Model tool rounds still use separate ca
 
 Conversational scope depends on the configured model. Identity, feed permissions,
 argument validation and proposal approvals are enforced in tool code independently
-for both chat and MCP. The chat model cannot approve its own writes. Model/provider
+for both chat and MCP. Apart from the single-item
+actions above, the chat model cannot approve its own writes. Model/provider
 failures surface as errors rather than falling back to a general chatbot.
 Chat confirmations apply the specific proposal presented for review. Agreeing to
 a setup question continues setup; it does not approve an unseen or older draft.
+Decided proposals stay in the conversation with their old and new values, so “do
+the same for the other feed” has a referent. Superseded page HTML is dropped from
+the conversation. `permission_question_retried` in the audit history marks a reply
+that asked permission and was sent back to act instead, at most twice per turn.
 
 Chat turns with tool calls include a collapsed **Activity** section. Expand it
 to see public assistant updates, tool names, completion status and concise
