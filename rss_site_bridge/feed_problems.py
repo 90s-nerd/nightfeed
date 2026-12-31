@@ -25,3 +25,21 @@ def explain(profile, category: str) -> dict[str, str]:
     if "expected html" in error.lower() or "response limit" in error.lower():
         return problem("This isn’t a page Nightfeed can read.", "The address opens a file or a very large page. Paste the address of the page that lists the items.", "address")
     return problem("The last check didn’t work.", "Try again. If it keeps happening, the details below say what went wrong.", "retry")
+
+
+def explain_page(category: str, error: str = "") -> dict[str, object]:
+    """Explain why a pasted page can't be followed yet. ``set_up`` offers the assistant and the manual editor."""
+    def problem(title: str, text: str, set_up: bool = False) -> dict[str, object]:
+        return dict(title=title, text=text, set_up=set_up, detail=error)
+
+    if category == "address":
+        return problem("That isn’t a web address.", "Paste the full address of the page, such as https://example.com/news.")
+    if re.search(r"http error: (404|410)", error, re.IGNORECASE):
+        return problem("There’s no page at this address.", "Check the address, or open the page in your browser and copy it from there.")
+    if re.search(r"http error: (401|403|429)", error, re.IGNORECASE):
+        return problem("The site turned Nightfeed away.", "It may block automatic visits, or need you to sign in. Trying again later sometimes works.")
+    if "expected html" in error.lower() or "response limit" in error.lower():
+        return problem("This isn’t a page Nightfeed can read.", "The address opens a file or a very large page. Paste the page that lists the items.")
+    if category in {"http_status", "fetch"} or "timed out" in error.lower():
+        return problem("The site isn’t answering.", "Check the address, or try again in a few minutes.")
+    return problem("No list found on this page.", "Try the page that lists the newest items, or set it up another way.", True)

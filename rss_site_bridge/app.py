@@ -1294,6 +1294,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         form.update(edit_form or {})
         return render_template(
             "detail.html",
+            schedule_choices=SCHEDULE_CHOICES,
             profiles=list_profiles(Path(app.config["DATABASE_PATH"])),
             profile=profile,
             items=list_feed_items(Path(app.config["DATABASE_PATH"]), profile.id, 25, (page - 1) * 25),
@@ -1388,7 +1389,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         upcoming = [due for due in map(get_next_refresh_at, scope) if due]
         return render_template("timeline.html", scope=scope, new_total=new_total,
                                checked_at=max((profile.last_refreshed_at for profile in scope if profile.last_refreshed_at), default=None),
-                               next_check=min(upcoming, default=None), profiles=profiles, items=items, selected=selected, query=query, sort=sort, total=total, page=page, pages=max(1, (total + 24)//25), page_url=page_url, browse=view_token, new_only=new_only, saved_only=saved_only)
+                               next_check=min(upcoming, default=None), profiles=profiles, items=items, selected=selected, query=query, sort=sort, total=total, page=page, pages=max(1, (total + 24)//25), page_url=page_url, browse=view_token, new_only=new_only, saved_only=saved_only,
+                               followed=request.args.get("followed") == "1")
 
     @app.get("/notifications")
     def notifications_route() -> str:
@@ -1466,13 +1468,59 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         delete_read_notifications(Path(app.config["DATABASE_PATH"]))
         return redirect(url_for("notifications_route", status=request.form.get("status", "all")))
 
+    def render_follow_page(address: str = "", *, problem: dict[str, Any] | None = None, lists: list[Any] | None = None, choice: int = 0) -> str:
+        found = lists[choice] if lists else None
+        manual = {"source_url": address, "manual": "1"}
+        already = None
+        if found is not None:
+            manual |= {name: getattr(found.config, name) for name in ("feed_title", "source_url", "item_selector", "title_selector", "link_selector", "fetch_mode")}
+            pages = {address.rstrip("/"), found.config.source_url.rstrip("/")}
+            already = next((item for item in list_profiles(Path(app.config["DATABASE_PATH"])) if item.source_url.rstrip("/") in pages), None)
+        return render_template(
+            "follow.html",
+            address=address,
+            problem=problem,
+            found=found,
+            already=already,
+            others=[{"index": index, "titles": [entry.title for entry in item.entries[:2]]} for index, item in enumerate(lists or []) if index != choice],
+            schedule_choices=SCHEDULE_CHOICES,
+            manual_url=url_for("compose_route", **manual),
+        )
+
+    @app.get("/compose/check")
+    def follow_check_reload() -> Response:
+        return redirect(url_for("compose_route"))
+
+    @app.post("/compose/check")
+    def follow_check_route() -> Response | str | tuple[str, int]:
+        from .feed_problems import explain_page
+
+        address = request.form.get("url", "").strip()
+        if address and "://" not in address:
+            address = "https://" + address
+        try:
+            address = normalize_source_url(address)
+            if re.search(r"\s", address) or not urlparse(address).hostname:
+                raise ValueError("The address is not a web address.")
+        except ValueError:
+            return render_follow_page(address, problem=explain_page("address")), 400
+        lists, error = look_for_lists(address)
+        if not lists:
+            log_event(logging.WARNING, "follow_check_failed", source_host=source_host(address), error=error)
+            return render_follow_page(address, problem=explain_page(classify_refresh_error(ValueError(error)) if error else "", error)), 422
+        choice = request.form.get("choice", "0")
+        return render_follow_page(address, lists=lists, choice=int(choice) if choice.isascii() and choice.isdigit() and int(choice) < len(lists) else 0)
+
     @app.get("/compose")
     def compose_route() -> str:
+        if not request.args:
+            return render_follow_page()
         form = load_form()
         preview: list[FeedEntry] = []
         error = None
         form_values = feed_form_values(request.args)
         form_values.pop("preview", None)
+        form_values.pop("manual", None)
         if form_values:
             form = form | form_values
         if request.args.get("preview") == "1":
@@ -1617,6 +1665,14 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 priority=profile.priority,
                 max_items=profile.max_items,
             )
+            if request.form.get("follow") == "1":
+                # The items were just shown, so fetch them now instead of at the first scheduled check.
+                try:
+                    refresh_profile(Path(app.config["DATABASE_PATH"]), profile.id)
+                except (ValueError, RuntimeError) as exc:
+                    log_event(logging.WARNING, "profile_first_refresh_failed", profile_id=profile.id, error=str(exc))
+                    return redirect(url_for("profile_detail", profile_id=profile.id))
+                return redirect(url_for("timeline", feed=profile.id, followed=1))
             return redirect(url_for("profile_detail", profile_id=profile.id, created=1))
         except (ValueError, RuntimeError) as exc:
             log_event(
@@ -2211,6 +2267,9 @@ def load_form() -> dict[str, str]:
     }
 
 
+SCHEDULE_CHOICES = ((30, "Every 30 minutes"), (60, "Every hour"), (180, "Every 3 hours"), (360, "Every 6 hours"), (720, "Every 12 hours"), (1440, "Once a day"))
+
+
 def feed_form_values(values: Any) -> dict[str, str]:
     """Retain repeated notification choices and explicit unchecked values on errors."""
     result = values.to_dict()
@@ -2377,7 +2436,9 @@ def extract_feed_entries(
     *,
     progress: Callable[[str, str], None] | None = None,
     document: FetchedDocument | None = None,
+    soup: Any = None,
 ) -> list[FeedEntry]:
+    """Read the items on a page. Pass ``soup`` with ``document`` to reuse a page that is already parsed."""
     try:
         from bs4 import BeautifulSoup
     except ModuleNotFoundError as exc:
@@ -2402,7 +2463,8 @@ def extract_feed_entries(
     else:
         html = fetched_document
     emit_progress(progress, "Analyzing document", "Parsing the returned HTML.")
-    soup = BeautifulSoup(html, "html.parser")
+    if soup is None:
+        soup = BeautifulSoup(html, "html.parser")
     emit_progress(progress, "Matching selectors", "Locating item nodes from the page.")
     nodes = soup.select(config.item_selector)
     if not nodes:
@@ -4316,6 +4378,27 @@ def classify_refresh_error(exc: BaseException) -> str:
     if "smtp" in message:
         return "smtp"
     return "app"
+
+
+def look_for_lists(address: str) -> tuple[list[Any], str]:
+    """Find lists on a page, over plain HTTP first and then in the browser for pages that need scripts."""
+    from .feed_finder import find_lists
+
+    error = ""
+    for mode in ("http", "browser"):
+        try:
+            document = fetch_html(address, mode)
+            base = FeedRequest("", address, "", "", "", "", 25, 360, mode)
+            lists = find_lists(document, base, extract_feed_entries)
+        except (ValueError, RuntimeError) as exc:
+            # The browser is optional, so its own trouble never hides what the first attempt said.
+            error = error or (str(exc) if mode == "http" else "")
+            if re.search(r"http error: (404|410)|expected html|response limit", error, re.IGNORECASE):
+                break
+            continue
+        if lists:
+            return lists, ""
+    return [], error
 
 
 def feed_problem(profile: StoredProfile) -> dict[str, str] | None:

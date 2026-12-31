@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Follow a site · Nightfeed{% endblock %}
+{% block page_header %}<header class="topbar follow-column"><div class="page-title"><h1>{% if found %}Found {{ found.entries | length }} items. Look right?{% else %}What do you want to follow?{% endif %}</h1></div></header>{% endblock %}
+{% block content %}
+<div class="follow-column">
+{% if found %}
+  {% if already %}<p class="editor-notice">You already follow this page as <a class="link-text" href="/profiles/{{ already.id }}">{{ already.feed_title }}</a>.</p>{% endif %}
+  <ol class="follow-items" aria-label="Items found">{% for entry in found.entries[:4] %}<li>{{ entry.title }}</li>{% endfor %}</ol>
+  {% if found.entries | length > 4 %}<details class="follow-rest"><summary>And {{ found.entries | length - 4 }} more</summary><ol class="follow-items">{% for entry in found.entries[4:] %}<li>{{ entry.title }}</li>{% endfor %}</ol></details>{% endif %}
+  <form class="follow-form" action="/profiles" method="post"><input type="hidden" name="auth_csrf" value="{{ auth_csrf }}"><input type="hidden" name="follow" value="1">
+    {% for name in ['source_url', 'item_selector', 'title_selector', 'link_selector', 'max_items', 'fetch_mode'] %}<input type="hidden" name="{{ name }}" value="{{ found.config[name] }}">{% endfor %}
+    <div class="field"><label for="feed_title">Call it</label><input id="feed_title" name="feed_title" value="{{ found.config.feed_title }}" required maxlength="200" autocomplete="off"></div>
+    <div class="field"><label for="refresh_interval_minutes">Check</label><select id="refresh_interval_minutes" name="refresh_interval_minutes">{% for minutes, label in schedule_choices %}<option value="{{ minutes }}" {% if minutes == 360 %}selected{% endif %}>{{ label }}</option>{% endfor %}<option value="0">Only when I ask</option></select></div>
+    <div class="button-row"><button class="btn btn-primary" type="submit" data-loading-label="Adding…">Add feed</button><a class="btn btn-secondary" href="/compose">Start over</a></div>
+  </form>
+  <details class="follow-wrong"><summary>These look wrong</summary>
+    {% for other in others %}<form action="/compose/check" method="post"><input type="hidden" name="auth_csrf" value="{{ auth_csrf }}"><input type="hidden" name="url" value="{{ address }}"><input type="hidden" name="choice" value="{{ other.index }}"><button class="follow-other" type="submit" data-loading-label="Checking…"><strong>Use this list instead</strong><span>{{ other.titles | join(' · ') }}</span></button></form>{% endfor %}
+    <div class="button-row">{% if assistant_enabled %}<button class="btn btn-secondary" type="button" data-assistant-ask="Set up a feed for {{ address }}. The list found automatically was wrong. Look at the page and ask me which titles I want to follow if it isn’t clear.">Ask Nightfeed to set it up</button>{% endif %}<a class="btn btn-secondary" href="{{ manual_url }}">Set it up by hand</a></div>
+  </details>
+{% else %}
+  <form class="follow-form" action="/compose/check" method="post"><input type="hidden" name="auth_csrf" value="{{ auth_csrf }}">
+    <div class="field"><label for="follow-url">Paste the page you usually check</label><input id="follow-url" name="url" type="text" inputmode="url" value="{{ address }}" placeholder="https://" required autocomplete="off" autocapitalize="off" spellcheck="false" autofocus {% if problem %}aria-invalid="true" aria-describedby="follow-problem"{% endif %}></div>
+    {% if problem %}<div class="feed-problem feed-problem-full" id="follow-problem" role="alert"><h2>{{ problem.title }}</h2><p>{{ problem.text }}</p>
+      {% if problem.set_up %}<div class="button-row">{% if assistant_enabled %}<button class="btn btn-secondary" type="button" data-assistant-ask="Set up a feed for {{ address }}. Look at the page and ask me which titles I want to follow if it isn’t clear.">Ask Nightfeed to set it up</button>{% endif %}<a class="btn btn-secondary" href="{{ manual_url }}">Set it up by hand</a></div>{% endif %}
+      {% if problem.detail %}<details><summary>Details</summary><p>{{ problem.detail }}</p></details>{% endif %}</div>{% endif %}
+    <div class="button-row"><button class="btn btn-primary" type="submit" data-loading-label="Looking…">Continue</button>{% if not problem %}<a class="link-text follow-manual" href="/compose?manual=1">Set it up by hand</a>{% endif %}</div>
+  </form>
+{% endif %}
+</div>
+{% endblock %}

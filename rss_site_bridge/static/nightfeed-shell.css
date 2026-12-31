@@ -54,6 +54,17 @@ main:has(.feed-problem-full) .topbar-actions:has(#refresh-feed) { display: none;
 .feed-problem-full .button-row { margin-top: 14px; }
 .feed-problem-full details { margin-top: 12px; font-size: 14px; color: var(--nf-secondary); }
 .feed-problem-full summary { min-height: 32px; display: inline-flex; align-items: center; cursor: pointer; }
+.follow-column { max-width: 620px; }
+.follow-items { list-style: none; margin: 0; padding: 0; }
+.follow-items li { padding: 12px 0; border-bottom: 1px solid var(--nf-border); font-size: 16px; line-height: 22px; font-weight: 600; overflow-wrap: anywhere; }
+.follow-rest, .follow-wrong { margin-top: 4px; color: var(--nf-secondary); }
+.follow-rest summary, .follow-wrong summary { min-height: 44px; display: inline-flex; align-items: center; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.follow-rest li { color: var(--nf-text); font-weight: 400; }
+.follow-form { margin: 20px 0 12px; }
+.follow-form .button-row { margin-top: 20px; align-items: center; gap: 16px; }
+.follow-form .feed-problem .button-row { gap: 10px; }
+.follow-other { display: block; width: 100%; margin: 0 0 12px; padding: 14px 16px; border: 1px solid var(--nf-border); border-radius: 14px; background: none; color: var(--nf-text); font: inherit; text-align: left; cursor: pointer; }
+.follow-other span { display: block; margin-top: 2px; color: var(--nf-secondary); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
 .feed-problem .btn { flex: none; border-radius: 999px; padding-inline: 20px; }
 .topic-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 44px 44px; padding: 15px 0; }
 .topic-row:last-child { border-bottom: 1px solid var(--nf-border); }

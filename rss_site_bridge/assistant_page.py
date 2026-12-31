@@ -11,7 +11,7 @@ from urllib.parse import parse_qs
 
 from . import app as core
 
-PAGES = {'/': 'Timeline', '/feeds': 'Feeds list', '/compose': 'New feed editor', '/settings': 'Settings', '/settings/ai': 'AI and MCP settings',
+PAGES = {'/': 'Timeline', '/feeds': 'Feeds list', '/compose': 'Follow a site', '/compose/check': 'Follow a site', '/settings': 'Settings', '/settings/ai': 'AI and MCP settings',
          '/settings/ai/audit': 'AI audit history', '/settings/security': 'Security settings', '/settings/downloaders': 'Downloader settings',
          '/settings/profile': 'Your profile', '/settings/password': 'Change password', '/settings/api-keys': 'API keys',
          '/settings/connected-applications': 'Connected apps', '/preview': 'New feed editor', '/notifications': 'Notifications', '/tasks': 'Tasks', '/safe-browser': 'Safe Browser'}

@@ -6,7 +6,7 @@
 </section>
 <section data-editor-step="2" aria-label="Schedule">
   <div class="field" data-schedule-choice hidden><label for="{{ field_prefix }}schedule_mode">Check</label><select id="{{ field_prefix }}schedule_mode" data-schedule-mode>
-    {% for minutes, label in [(30, 'Every 30 minutes'), (60, 'Every hour'), (180, 'Every 3 hours'), (360, 'Every 6 hours'), (720, 'Every 12 hours'), (1440, 'Once a day')] %}<option value="every:{{ minutes }}">{{ label }}</option>{% endfor %}
+    {% for minutes, label in schedule_choices %}<option value="every:{{ minutes }}">{{ label }}</option>{% endfor %}
     <option value="interval">Another interval</option><option value="calendar">At set times</option><option value="manual">Only when I ask</option></select></div>
   <div data-schedule-interval>{{ input_field('refresh_interval_minutes', 'Minutes between checks', form.get('refresh_interval_minutes', 60), type='number', required=true, min=0, max=1440, hint='From 1 to 1440. 0 means only when you ask.') }}</div>
   <div data-schedule-calendar>{{ input_field('cron_expression', 'Cron schedule', form.get('cron_expression', ''), hint='Five fields: minute hour day month weekday. Example: 0 */2 * * *. Uses the timezone in Settings.') }}</div>

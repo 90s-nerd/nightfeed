@@ -33,7 +33,7 @@ class RefreshEditorTests(unittest.TestCase):
         with closing(connect_db(self.db)) as conn:
             conn.execute('UPDATE app_settings SET smtp_enabled=1')
             conn.commit()
-        for route in ['/compose', f'/profiles/{self.profile.id}?view=configuration']:
+        for route in ['/compose?manual=1', f'/profiles/{self.profile.id}?view=configuration']:
             with self.subTest(route=route):
                 soup = BeautifulSoup(self.client.get(route).data, 'html.parser')
                 form = soup.select_one('[data-feed-editor]')
@@ -121,7 +121,7 @@ class RefreshEditorTests(unittest.TestCase):
         response = self.client.post('/profiles', data=self.values | {'cron_expression': '0 9 * * *', 'schedule_timezone': 'invalid-posted-timezone'})
         self.assertEqual(response.status_code, 302)
         self.assertEqual(max(list_profiles(self.db), key=lambda p: p.id).schedule_timezone, 'America/Chicago')
-        document = BeautifulSoup(self.client.get('/compose').data, 'html.parser')
+        document = BeautifulSoup(self.client.get('/compose?manual=1').data, 'html.parser')
         self.assertIsNone(document.select_one('[name="schedule_timezone"]'))
 
     def test_timestamps_expose_absolute_instants_for_browser_locale(self):

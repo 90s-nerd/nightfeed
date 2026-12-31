@@ -1724,10 +1724,10 @@ class AppTestCase(unittest.TestCase):
             )
 
             client = authenticated_client(app)
-            response = client.get("/compose")
+            response = client.get("/compose?manual=1")
 
             self.assertEqual(200, response.status_code)
-            self.assertIn(b"Create Feed", response.data)
+            self.assertIn(b"Set up a feed by hand", response.data)
 
     @unittest.skipIf(flask is None, "Flask is not installed in this environment.")
     def test_create_route_saves_feed_without_auto_refresh(self):
@@ -2020,7 +2020,7 @@ class AppTestCase(unittest.TestCase):
             )
 
             client = authenticated_client(app)
-            response = client.get("/compose")
+            response = client.get("/compose?manual=1")
 
             self.assertEqual(200, response.status_code)
             self.assertNotIn(b"Success notifications", response.data)
@@ -2050,7 +2050,7 @@ class AppTestCase(unittest.TestCase):
                 conn.commit()
 
             client = authenticated_client(app)
-            response = client.get("/compose")
+            response = client.get("/compose?manual=1")
 
             self.assertEqual(200, response.status_code)
             self.assertIn(b"Success notifications", response.data)
